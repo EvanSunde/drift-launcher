@@ -28,6 +28,41 @@ final class MotionRoot extends FrameLayout {
         Rect rect=new Rect();
         return v.getGlobalVisibleRect(rect) && rect.contains((int)e.getRawX(),(int)e.getRawY());
     }
+    float pinchSpan;
+    int originalSize;
+    String resizing;
+    boolean clockStart;
+    float span(MotionEvent e){
+        return (float)Math.hypot(e.getX(1)-e.getX(0),e.getY(1)-e.getY(0));
+    }
+    public boolean dispatchTouchEvent(MotionEvent e){
+        int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN)clockStart=h.progress==0&&over(h.clock,e);
+        if(action==MotionEvent.ACTION_POINTER_DOWN&&clockStart&&!dragging&&e.getPointerCount()==2
+                &&resizing==null&&h.current!=null&&span(e)>slop){
+            MotionEvent cancel=MotionEvent.obtain(e);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);cancel.recycle();
+            originalSize=h.design.size;pinchSpan=span(e);resizing=h.current;
+            h.clock.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            return true;
+        }
+        if(resizing!=null){
+            boolean same=resizing.equals(h.current);
+            if(same&&action==MotionEvent.ACTION_MOVE&&e.getPointerCount()==2){
+                h.design.preview=Math.max(45,Math.min(160,Math.round(originalSize*span(e)/pinchSpan)));
+                h.placeTime();
+            }
+            if(!same||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_UP
+                    ||action==MotionEvent.ACTION_POINTER_UP){
+                int next=h.design.preview;h.design.preview=0;resizing=null;clockStart=false;
+                if(same&&action!=MotionEvent.ACTION_CANCEL&&next>0)h.design.set("size",next);
+                else h.placeTime();
+            }
+            return true;
+        }
+        return super.dispatchTouchEvent(e);
+    }
     public boolean onInterceptTouchEvent(MotionEvent e){
         float dy=e.getY()-startY;
         switch(e.getActionMasked()){
@@ -37,7 +72,7 @@ final class MotionRoot extends FrameLayout {
                 from=initial==0 && over(h.dock,e)&&h.dock.getChildCount()>1?dockIndex(startX):-1;
                 to=from;
                 cover=initial==0?h.apps.coverAt(e):null;
-                eligible=initial<1?!over(h.widgets.slot,e): (!over(h.apps.navigation,e) && !over(h.apps.index,e)
+                eligible=initial<1?true: (!over(h.apps.navigation,e) && !over(h.apps.index,e)
                     && (!over(h.apps.currentGrid(),e)||!h.apps.currentGrid().canScrollVertically(-1)));
                 if(tracker!=null)tracker.recycle();
                 tracker=VelocityTracker.obtain();tracker.addMovement(e);
@@ -49,13 +84,12 @@ final class MotionRoot extends FrameLayout {
                 if(!eligible||e.getPointerCount()!=1)break;
                 if(tracker!=null)tracker.addMovement(e);
                 float dx=e.getX()-startX;
-                if(from>=0 && Math.abs(dx)>slop*1.5f && Math.abs(dx)>Math.abs(dy)){
+                if(from>=0 && Math.abs(dx)>slop*2 && Math.abs(dx)>1.6f*Math.abs(dy)){
                     reorder=true;dragging=true;cover=null;return true;
                 }
                 if(Math.abs(dy)>slop && Math.abs(dy)>Math.abs(e.getX()-startX)){
-                    if((initial==1&&dy<0)||(initial==0&&dy>0)){
-                        eligible=false;break;
-                    }
+                    if((initial==1&&dy<0)||(initial==0&&dy>0))break;
+                    if(initial==0 && over(h.widgets.slot,e) && Math.abs(dy)<h.dp(32))break;
                     dragging=true;
                     if(h.slide!=null)h.slide.cancel();
                     return true;
@@ -67,7 +101,7 @@ final class MotionRoot extends FrameLayout {
     public boolean onTouchEvent(MotionEvent e){
         if(!dragging||tracker==null)return super.onTouchEvent(e);
         tracker.addMovement(e);
-        float travel=Math.max(1,getHeight()*.66f);
+        float travel=Math.max(1,Math.min(h.dp(360),getHeight()*.5f));
         focusX=e.getX();
         int action=e.getActionMasked();
         if(reorder){
@@ -91,6 +125,9 @@ final class MotionRoot extends FrameLayout {
             }
             return true;
         }
+        if(cover!=null && startY-e.getY()>h.dp(114)){
+            cover=null;h.dock.setTranslationY(0);
+        }
         if(cover!=null){
             float distance=Math.max(0,startY-e.getY());
             h.dock.setTranslationY(-Math.min(h.dp(18),distance*.25f));
@@ -103,12 +140,15 @@ final class MotionRoot extends FrameLayout {
             }
             return true;
         }
-        if(action==MotionEvent.ACTION_MOVE)h.position(initial+(startY-e.getY())/travel);
+        if(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP)
+            h.position(initial+(startY-e.getY())/travel);
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
             tracker.computeCurrentVelocity(1000);
             float speed=-tracker.getYVelocity()/travel;
             boolean cancelled=action==MotionEvent.ACTION_CANCEL;
             boolean open=cancelled?initial>.5f:target(h.progress,speed);
+            if(!cancelled && initial<.5f && startY-e.getY()>=h.dp(72) && speed>-.6f)open=true;
+            if(!cancelled && initial>.5f && e.getY()-startY>=h.dp(96) && speed<.6f)open=false;
             dragging=false;tracker.recycle();tracker=null;
             h.release(open,false,cancelled?0:speed);
         }

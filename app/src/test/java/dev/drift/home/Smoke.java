@@ -52,7 +52,7 @@ public class Smoke {
 
  @Test public void home() throws Exception {
     android.app.Application app=RuntimeEnvironment.getApplication();
-    app.getSharedPreferences("drift",0).edit().putBoolean("intro",true).commit();
+    app.getSharedPreferences("drift",0).edit().putBoolean("intro",true).putBoolean("shuffle",false).commit();
     Home h=Robolectric.buildActivity(Home.class).setup().get();
     idle();
     assertEquals("Ember",h.current);
@@ -173,7 +173,12 @@ public class Smoke {
     assertEquals(0,apps.index.getAlpha(),.01f);
     apps.index.onScrollStateChanged(apps.grid,1);
     apps.index.onScroll(apps.grid,12,16,96);
-    assertEquals("D",apps.bubble.getText().toString());
+    assertEquals("D",apps.index.highlight);
+    android.view.View dim=apps.getView(0,null,apps.grid);
+    assertEquals(.38f,dim.getAlpha(),.01f);
+    assertEquals(1,apps.getView(12,dim,apps.grid).getAlpha(),.01f);
+    apps.index.scrolling=false;apps.index.hide.run();
+    assertNull(apps.index.highlight);
     apps.index.onScrollStateChanged(apps.grid,0);
     apps.favorite(apps.all.get(7));apps.favorite(apps.all.get(8));
     apps.switchTab(2,-1);assertEquals(6,apps.getCount());
@@ -256,6 +261,111 @@ public class Smoke {
     capture(h,"subject");
     new Subject(h,h.sky.shown).edit();
     h.studio.manage();h.studio.scratchpad();
+ }
+ @Test public void adaptiveMaskAndClock() throws Exception {
+    RuntimeEnvironment.getApplication().getSharedPreferences("drift",0).edit().putBoolean("intro",true).commit();
+    Home h=Robolectric.buildActivity(Home.class).setup().get();idle();
+    Scene scene=h.sky.shown;
+    if(h.sky.fade!=null)h.sky.fade.end();
+    float[] samples=new float[160*288];
+    assertNull(DepthEngine.confidence(java.nio.FloatBuffer.wrap(samples),160,288));
+    for(int y=72;y<288;y++)for(int x=60;x<99;x++)samples[y*160+x]=1;
+    samples[72*160+60]=.5f;
+    Bitmap mask=DepthEngine.confidence(java.nio.FloatBuffer.wrap(samples),160,288);
+    assertNotNull(mask);
+    assertEquals(128,Color.alpha(mask.getPixel(60,72)),1);
+    DepthEngine.cache.put(DepthEngine.key(scene),mask);
+    h.prefs.edit().putBoolean("depth."+scene.id,true).apply();
+    h.updateChip();assertEquals(3,h.design.shape);
+    capture(h,"split");
+    h.design.set("shape",2);h.design.set("size",82);h.design.set("face",2);h.design.set("tone",4);
+    capture(h,"stack");
+    h.move(1);idle();assertEquals(100,h.design.size);
+    h.move(-1);idle();assertEquals(82,h.design.size);assertEquals(2,h.design.shape);
+    h.design.editor();
+    DepthEngine.cache.evictAll();
+ }
+ @Test public void shortSwipeAfterWobble() throws Exception{
+    RuntimeEnvironment.getApplication().getSharedPreferences("drift",0).edit().putBoolean("intro",true).commit();
+    Home h=Robolectric.buildActivity(Home.class).setup().get();idle();
+    float start=h.root.getHeight()*.51f;
+    int[] travel={0,14,-18,-65,-86};
+    for(int i=0;i<travel.length;i++){
+        android.view.MotionEvent e=android.view.MotionEvent.obtain(0,i*100,i==0?0:i==4?1:2,h.root.getWidth()*.5f,start+h.dp(travel[i]),0);
+        h.root.dispatchTouchEvent(e);e.recycle();
+    }
+    assertNotNull(h.slide);h.slide.end();assertEquals(1,h.progress,.001f);
+ }
+ @Test public void shuffledQueuePersists(){
+    android.content.Context context=RuntimeEnvironment.getApplication();
+    Library l=new Library(context);
+    Set<String> cycle=new HashSet<>();cycle.add(l.current);
+    for(int i=0;i<2;i++){l=new Library(context);l.step(1,null);assertTrue(cycle.add(l.current));}
+    String before=l.current;l.step(2,null);assertNotEquals(before,l.current);
+    l.step(-1,null);assertEquals(before,l.current);
+ }
+ @Test public void themedIconReuseAndFallback() throws Exception {
+    Home h=Robolectric.buildActivity(Home.class).setup().get();idle();
+    Apps.Entry entry=new Apps.Entry();
+    entry.icon=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);
+    entry.mono=Bitmap.createBitmap(64,64,Bitmap.Config.ALPHA_8);
+    Canvas stamp=new Canvas(entry.mono);
+    stamp.drawCircle(32,32,12,new Paint());
+    android.widget.ImageView slot=new android.widget.ImageView(h);
+    h.apps.bind(entry,slot);
+    Apps.Themed drawable=(Apps.Themed)slot.getDrawable();
+    Bitmap out=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);
+    drawable.setBounds(0,0,64,64);drawable.draw(new Canvas(out));
+    assertEquals(h.ink,out.getPixel(32,32));assertEquals(h.accent,out.getPixel(16,32));
+    entry.mono=Bitmap.createBitmap(64,64,Bitmap.Config.ALPHA_8);
+    h.apps.bind(entry,slot);assertSame(drawable,slot.getDrawable());
+    assertSame(entry.mono,drawable.mask);
+    h.prefs.edit().putBoolean("themed",false).apply();
+    h.apps.bind(entry,slot);assertSame(entry.icon,((android.graphics.drawable.BitmapDrawable)slot.getDrawable()).getBitmap());
+ }
+ @Test public void pinchOnClockDoesNotOpenDrawer() throws Exception{
+    RuntimeEnvironment.getApplication().getSharedPreferences("drift",0).edit().putBoolean("intro",true).commit();
+    Home h=Robolectric.buildActivity(Home.class).setup().get();idle();
+    capture(h,"pinch");
+    int[] xy=new int[2];h.clock.getLocationOnScreen(xy);
+    android.view.MotionEvent.PointerProperties[] pointers=new android.view.MotionEvent.PointerProperties[2];
+    android.view.MotionEvent.PointerCoords[] coords=new android.view.MotionEvent.PointerCoords[2];
+    for(int i=0;i<2;i++){
+        pointers[i]=new android.view.MotionEvent.PointerProperties();pointers[i].id=i;
+        coords[i]=new android.view.MotionEvent.PointerCoords();
+        coords[i].x=xy[0]+100+i*240;coords[i].y=xy[1]+h.clock.getHeight()/2;
+    }
+    int[] actions={0,261,2,262,1};
+    for(int i=0;i<actions.length;i++){
+        if(i==2)coords[1].x-=96;
+        android.view.MotionEvent event=android.view.MotionEvent.obtain(0,20*i,actions[i],i==0||i==4?1:2,pointers,coords,0,0,1,1,0,0,android.view.InputDevice.SOURCE_TOUCHSCREEN,0);
+        h.root.dispatchTouchEvent(event);event.recycle();
+    }
+    assertEquals(60,h.design.get("size",0));assertEquals(0,h.progress,.001);
+ }
+ @Test public void compactAppMenu() throws Exception {
+    RuntimeEnvironment.getApplication().getSharedPreferences("drift",0).edit().putBoolean("intro",true).putBoolean("calm",true).commit();
+    Home h=Robolectric.buildActivity(Home.class).setup().get();idle();
+    Apps.Entry app=new Apps.Entry();app.key="example";app.title="Music";app.category=3;
+    app.component=new ComponentName("example.music","Main");
+    app.icon=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888);
+    Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(0xff287ac5);
+    new Canvas(app.icon).drawCircle(48,48,47,p);
+    h.apps.menu(app,h.chip);
+    android.app.Dialog dialog=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    android.view.View content=dialog.findViewById(android.R.id.content);
+    content.measure(android.view.View.MeasureSpec.makeMeasureSpec(h.dp(304),1073741824),
+        android.view.View.MeasureSpec.makeMeasureSpec(h.dp(600),Integer.MIN_VALUE));
+    int width=content.getMeasuredWidth(),height=content.getMeasuredHeight();
+    content.layout(0,0,width,height);
+    assertTrue(height>=h.dp(140)&&height<h.dp(230));
+    if(Boolean.getBoolean("drift.preview"))try(java.io.FileOutputStream file=new java.io.FileOutputStream("menu.png")){
+        Bitmap b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+        content.draw(new Canvas(b));b.compress(Bitmap.CompressFormat.PNG,100,file);
+    }
+    dialog.dismiss();
+    Playback.settings(h);
+    assertFalse(h.player.listening);
  }
  void idle() throws Exception {
     Library.io.submit(()->{}).get();

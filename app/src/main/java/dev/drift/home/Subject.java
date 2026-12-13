@@ -23,6 +23,11 @@ final class Subject extends View {
         Bitmap small=Bitmap.createScaledBitmap(sc.image,W,H,true);
         small.getPixels(pixels,0,W,0,0,W,H);
         area=load(h,sc.id);
+        Bitmap auto=DepthEngine.cache.get(DepthEngine.key(sc));
+        if(area.isEmpty()&&auto!=null){
+            Bitmap scaled=Bitmap.createScaledBitmap(auto,W,H,true);
+            for(int i=0;i<N;i++)if(Color.alpha(scaled.getPixel(i%W,i/W))>=128)area.set(i);
+        }
         if(area.isEmpty())area=segment(pixels,W/2,H*2/5);
         refresh();
     }

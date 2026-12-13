@@ -22,6 +22,11 @@ final class Glyph extends View {
         float s=Math.min(getWidth(),getHeight())/24f;
         c.translate((getWidth()-24*s)/2,(getHeight()-24*s)/2);c.scale(s,s);
         switch(kind){
+            case "check":line(c,4,13,10,19,21,5);break;
+            case "play":line(c,6,4,19,12,6,20,6,4);break;
+            case "pause":p.setStrokeWidth(3);line(c,8,5,8,19);line(c,16,5,16,19);break;
+            case "prev":line(c,5,5,5,19);line(c,18,5,8,12,18,19,18,5);break;
+            case "skip":line(c,19,5,19,19);line(c,6,5,16,12,6,19,6,5);break;
             case "note":
                 c.drawRoundRect(4,3,20,21,3,3,p);line(c,8,8,16,8);line(c,8,12,16,12);line(c,8,16,13,16);break;
             case "photos":

@@ -25,9 +25,12 @@ public final class Home extends Activity {
     TextClock clock,date;
     Space beforeTime,afterTime;
     boolean depth;
+    final DepthEngine engine=new DepthEngine(this);
+    final ClockDesign design=new ClockDesign(this);
     Backdrop sky;
     Apps apps;
     Widgets widgets;
+    Playback.Player player;
     Studio studio;
     int accent=0xffffbc89,ink=0xff181523;
     float progress;
@@ -105,10 +108,11 @@ public final class Home extends Activity {
         int height=getResources().getConfiguration().screenHeightDp;
         base.addView(clock,-1,dp(height<460?62:height<660?110:142));
         press(clock,()->open(new Intent(AlarmClock.ACTION_SHOW_ALARMS)));
-        hold(clock,()->studio.appearance());
+        hold(clock,()->design.editor());
         base.addView(afterTime,new LinearLayout.LayoutParams(1,0,.84f));
         modes=new Modes(this);
         widgets=new Widgets(this);
+        player=new Playback.Player(this);
         dock=stack(true);base.addView(dock,-1,dp(70));
         base.addView(new Space(this),1,dp(8));
         bottom=stack(true);
@@ -209,9 +213,9 @@ public final class Home extends Activity {
     public void onStart(){super.onStart();widgets.start();}
     public void onStop(){widgets.stop();super.onStop();}
     public void onResume(){
-        super.onResume();active=true;apps.refresh();main.post(poll);
+        super.onResume();active=true;apps.refresh();main.post(poll);Playback.visible=new java.lang.ref.WeakReference<>(this);player.connect();
     }
-    public void onPause(){active=false;main.removeCallbacks(poll);super.onPause();}
+    public void onPause(){active=false;player.disconnect();main.removeCallbacks(poll);super.onPause();}
     void move(int dir){
         sky.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         change(l->l.step(dir,null),true);
@@ -234,22 +238,25 @@ public final class Home extends Activity {
 
                 if(scene!=null&&scene.failed)say("Picture unavailable. Showing Ember. Remove or reselect this image.");
                 updateChip();
+                engine.detect(sky.shown,false);
             });
         });
     }
     void placeTime(){
         if(sky.shown==null || current==null)return;
-        depth=prefs.getBoolean("depth."+current,false);
+        depth=prefs.getBoolean("depth."+current,!Library.art.contains(current)&&prefs.getBoolean("ml",true));
         Ridge.Clock digits=(Ridge.Clock)clock;
         digits.load(current);
+        design.read(depth?digits.mask:null);
         int room=beforeTime.getHeight()+afterTime.getHeight();
         if(room<=0)return;
         float ratio=.16f;
-        if(depth){
+        if(depth&&(digits.mask!=null||prefs.getBoolean("depth."+current,false))){
             float target=(digits.mask==null?sky.shown.ridge.level:digits.heightFraction)*root.getHeight()-clock.getHeight()*.84f;
             int offset=dp(prefs.getInt("offset."+current,50)-50);
             ratio=Math.max(0,Math.min(1,(target+offset-base.getPaddingTop()-date.getHeight())/room));
         }
+        ratio=Math.max(0,Math.min(1,ratio+dp(design.get("shift",0))/(float)room));
         LinearLayout.LayoutParams top=(LinearLayout.LayoutParams)beforeTime.getLayoutParams();
         LinearLayout.LayoutParams bottom=(LinearLayout.LayoutParams)afterTime.getLayoutParams();
         if(Math.abs(top.weight-ratio)>.001f){
@@ -276,8 +283,8 @@ public final class Home extends Activity {
     }
     void tint(int color,int dark){
         int fixed=prefs.getInt("fixedAccent",0);accent=fixed==0?color:fixed;ink=dark;
-        chip.setTextColor(ink);chip.setBackground(pill(accent,25));
-        bottom.setBackground(pill((ink&0xffffff)|0xc4000000,32));
+        chip.setTextColor(Color.WHITE);chip.setBackground(new Glass(this,accent,25,true));
+        bottom.setBackground(new Glass(this,accent,32,false));
         apps.bar.setBackground(pill(accent,30));apps.query.setTextColor(ink);
         apps.query.setHintTextColor((ink&0xffffff)|0xb0000000);
     }
@@ -301,7 +308,7 @@ public final class Home extends Activity {
                 blend=(Float)v.getAnimatedValue();
                 if(blend>=1)old=null;
                 tint((int)mix.evaluate(blend,a,next.accent),(int)mix.evaluate(blend,b,next.ink));
-                if(blend>=1){apps.filter();apps.updateIndicator(false);}
+                if(blend>=1){apps.filter();apps.updateIndicator(false);apps.recolor();}
                 invalidate();
             });
             fade.start();

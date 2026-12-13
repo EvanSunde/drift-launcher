@@ -74,7 +74,7 @@ final class Library {
             String prev=prefs.getString("previous","");
             next=list.contains(prev)?prev:list.get((Math.max(i,0)+list.size()-1)%list.size());
         } else if(direction>0) {
-            next=QueuePolicy.next(list,current,seen,prefs.getBoolean("shuffle",false));
+            next=QueuePolicy.next(list,current,seen,direction==2||prefs.getBoolean("shuffle",true));
         }
         if(next==null || !list.contains(next)) next=i<0?list.get(0):current;
         if(!next.equals(current)){

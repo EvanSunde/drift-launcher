@@ -2,12 +2,13 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
     namespace 'dev.drift.home'
     compileSdk 35
+    buildToolsVersion '35.0.0'
     defaultConfig {
         applicationId 'dev.drift.home'
         minSdk 28
         targetSdk 35
-        versionCode 3
-        versionName '0.3'
+        versionCode 4
+        versionName '0.4'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
@@ -16,6 +17,7 @@ android {
 }
 repositories { google(); mavenCentral() }
 dependencies {
+    implementation 'com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
 }

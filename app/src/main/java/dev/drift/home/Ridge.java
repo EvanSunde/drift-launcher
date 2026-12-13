@@ -45,15 +45,23 @@ final class Ridge {
         Bitmap mask;
         float heightFraction;
         String previous;
+        Bitmap lastAuto;
         void load(String key){
             String encoded=h.prefs.getString("mask."+key,"");
-            if(encoded.equals(previous))return;
+            Bitmap auto=h.prefs.getBoolean("ml",true)&&h.sky.shown!=null?DepthEngine.cache.get(DepthEngine.key(h.sky.shown)):null;
+            if(encoded.equals(previous)&&auto==lastAuto)return;
+            lastAuto=auto;
             previous=encoded;
             java.util.BitSet bits=Subject.load(h,key);
-            mask=bits.isEmpty()?null:Subject.bitmap(bits,Color.BLACK);
+            mask=bits.isEmpty()?auto:Subject.bitmap(bits,Color.BLACK);
             if(mask!=null){
-                int first=bits.nextSetBit(0);
-                heightFraction=Math.max(.2f,Math.min(.62f,(first/Subject.W)/(float)Subject.H+.045f));
+                int y=0;
+                for(;y<mask.getHeight();y+=2){
+                    int solid=0;
+                    for(int x=0;x<mask.getWidth();x+=4)if(Color.alpha(mask.getPixel(x,y))>110)solid++;
+                    if(solid>mask.getWidth()/75)break;
+                }
+                heightFraction=Math.max(.2f,Math.min(.62f,y/(float)mask.getHeight()+.045f));
                 erase.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
             }
         }
@@ -61,15 +69,16 @@ final class Ridge {
         protected void onDraw(Canvas c){
             Scene scene=h.sky.shown;
             if(scene==null || !h.depth || h.progress>.38f || h.root.getWidth()==0){
-                super.onDraw(c);return;
+                h.design.draw(c,this);return;
             }
             if(mask!=null){
                 int saved=c.saveLayer(0,0,getWidth(),getHeight(),null);
-                super.onDraw(c);
-                erase.setAlpha((int)(255*Math.max(0,1-h.progress/.38f)));
+                h.design.draw(c,this);
+                erase.setAlpha((int)(255*Math.max(0,1-h.progress/.38f)*Math.min(1,.25f/Math.max(.25f,h.design.maskCoverage))));
                 c.drawBitmap(mask,null,new Rect(-getLeft(),-getTop(),h.root.getWidth()-getLeft(),h.root.getHeight()-getTop()),erase);
                 c.restoreToCount(saved);return;
             }
+            if(!h.prefs.getBoolean("depth."+h.current,false)){h.design.draw(c,this);return;}
             clip.rewind();clip.moveTo(0,0);
             float[] ys=scene.ridge.line;
             float shift=getHeight()*h.progress;
@@ -80,7 +89,7 @@ final class Ridge {
                 clip.lineTo(x,y);
             }
             clip.lineTo(getWidth(),0);clip.close();
-            c.save();c.clipPath(clip);super.onDraw(c);c.restore();
+            c.save();c.clipPath(clip);h.design.draw(c,this);c.restore();
         }
     }
 }

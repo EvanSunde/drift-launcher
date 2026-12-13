@@ -19,7 +19,7 @@ final class Apps extends BaseAdapter {
     final GridView grid;
     final List<Entry> visible=new ArrayList<>(),all=new ArrayList<>();
     static final ExecutorService worker=Executors.newSingleThreadExecutor();
-    final TextView title, count, pinned, alpha, grouped, bubble, empty;
+    final TextView title, count, pinned, alpha, grouped, empty;
     final Categories categories;
     final FrameLayout panel;
     final View layoutButton;
@@ -35,7 +35,7 @@ final class Apps extends BaseAdapter {
     static final class Entry {
         String title,key;
         ComponentName component;
-        Bitmap icon;
+        Bitmap icon,mono;
         int category=15;
     }
     Apps(Home home){
@@ -102,9 +102,6 @@ final class Apps extends BaseAdapter {
         empty=h.label("Preparing apps…",16);panel.addView(empty,-1,-1);
         empty.setVisibility(View.VISIBLE);
         index=new Index();panel.addView(index,new FrameLayout.LayoutParams(h.dp(18),-1,Gravity.RIGHT));
-        bubble=h.label("",15);bubble.setPadding(0,0,0,0);bubble.setVisibility(View.INVISIBLE);
-        FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(h.dp(32),h.dp(32),Gravity.RIGHT);
-        bp.rightMargin=0;panel.addView(bubble,bp);
         h.drawer.addView(panel,new LinearLayout.LayoutParams(-1,0,1));
         grid.setOnScrollListener(index);
         bar=h.stack(true);
@@ -214,6 +211,18 @@ final class Apps extends BaseAdapter {
                     a.title=r.loadLabel(pm).toString();
                     Drawable d=r.loadIcon(pm).mutate();
                     d.setBounds(0,0,side,side);d.draw(c);
+                    if(android.os.Build.VERSION.SDK_INT>=33 && d instanceof AdaptiveIconDrawable){
+                        try{
+                            Drawable mono=((AdaptiveIconDrawable)d).getMonochrome();
+                            if(mono!=null){
+                                Bitmap stencil=Bitmap.createBitmap(side,side,Bitmap.Config.ALPHA_8);
+                                int inset=side/4;
+                                mono.setBounds(-inset,-inset,side+inset,side+inset);
+                                mono.draw(new Canvas(stencil));
+                                stencil.prepareToDraw();a.mono=stencil;
+                            }
+                        }catch(RuntimeException ignored){ /* Keep the full-color icon. */ }
+                    }
                 }catch(RuntimeException unavailable){
                     Drawable d=pm.getDefaultActivityIcon();
                     d.setBounds(0,0,side,side);d.draw(c);
@@ -360,19 +369,27 @@ final class Apps extends BaseAdapter {
         List<Entry> list=pins();boolean pinned=list.contains(a);
         boolean starred=favorites().contains(a);
         Studio.Sheet s=h.studio.new Sheet(a.title);
+        s.compact(Glass.sample(a.icon,h.accent));
         ImageView logo=new ImageView(h);bind(a,logo);
         LinearLayout head=h.stack(true);
         View caption=s.body.getChildAt(0);s.body.removeView(caption);
-        head.addView(logo,h.dp(40),h.dp(40));
+        head.addView(logo,h.dp(32),h.dp(32));
         head.addView(caption,new LinearLayout.LayoutParams(0,-2,1));
         if(pinned)head.addView(button(new Glyph(h,"first",h.accent),"Move to first position",()->{
             s.dialog.dismiss();list.remove(a);list.add(0,a);save(list);dock();filter();
         }),h.dp(48),h.dp(48));
         s.body.addView(head,0,new LinearLayout.LayoutParams(-1,-2));
         TextView category=h.label(Categories.names[categories.assigned(a)]+"    ·    Change category   ›",14);
-        category.setGravity(Gravity.CENTER_VERTICAL);category.setTextColor(h.accent);
+        category.setGravity(Gravity.CENTER_VERTICAL);category.setTextColor(s.tone);
         h.press(category,()->{s.dialog.dismiss();categories.move(a);});
         s.body.addView(category,-1,h.dp(46));
+        if(a.component!=null){
+            String pkg=a.component.getPackageName();
+            Playback.previews(h,s,pkg);
+            if(h.player.media!=null&&pkg.equals(h.player.media.getPackageName())){
+                h.player.attach(s,pkg);
+            }
+        }
         LauncherApps service=h.getSystemService(LauncherApps.class);
         try{
             if(service.hasShortcutHostPermission()){
@@ -380,7 +397,7 @@ final class Apps extends BaseAdapter {
                         .setPackage(a.component.getPackageName())
                         .setQueryFlags(ShortcutQuery.FLAG_MATCH_DYNAMIC|ShortcutQuery.FLAG_MATCH_MANIFEST);
                 List<ShortcutInfo> shortcuts=service.getShortcuts(request,android.os.Process.myUserHandle());
-                if(shortcuts!=null)for(ShortcutInfo shortcut:shortcuts.subList(0,Math.min(4,shortcuts.size()))){
+                if(shortcuts!=null)for(ShortcutInfo shortcut:shortcuts.subList(0,Math.min(3,shortcuts.size()))){
                     s.item("↗   "+shortcut.getShortLabel(),()->{
                         try{service.startShortcut(shortcut,null,null);}
                         catch(RuntimeException e){h.say("Shortcut unavailable");}
@@ -483,28 +500,62 @@ final class Apps extends BaseAdapter {
             h.press(t,()->h.settle(true,false));h.dock.addView(t,-1,-1);
         }
     }
+    void recolor(){
+        notifyDataSetChanged();categories.notifyDataSetChanged();
+        if(!all.isEmpty())dock();
+    }
+    // Keep a single drawable per recycled slot and reuse the worker's alpha stencil.
+    static final class Themed extends Drawable {
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+        Bitmap mask;
+        int accent,ink;
+        void bind(Bitmap next,int background,int foreground){
+            if(next==mask&&accent==background&&ink==foreground)return;
+            mask=next;accent=background;ink=foreground;invalidateSelf();
+        }
+        public void draw(Canvas c){
+            Rect b=getBounds();float r=Math.min(b.width(),b.height())*.5f;
+            paint.setColor(accent);c.drawCircle(b.exactCenterX(),b.exactCenterY(),r,paint);
+            paint.setColor(ink);c.drawBitmap(mask,null,b,paint);
+        }
+        public void setAlpha(int alpha){}
+        public void setColorFilter(ColorFilter filter){paint.setColorFilter(filter);}
+        public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+    }
     void bind(Entry a,ImageView v){
-        if(v.getTag()!=a.icon){
-            v.setImageBitmap(a.icon);
-            v.setTag(a.icon);
+        if(a.mono!=null&&h.prefs.getBoolean("themed",true)){
+            Themed badge=v.getTag() instanceof Themed?(Themed)v.getTag():new Themed();
+            badge.bind(a.mono,h.accent,h.ink);
+            if(v.getDrawable()!=badge){v.setImageDrawable(badge);v.setTag(badge);}
+        }else if(v.getTag()!=a.icon){
+            v.setImageBitmap(a.icon);v.setTag(a.icon);
         }
     }
     final class Index extends View implements AbsListView.OnScrollListener {
         final List<String> letters=new ArrayList<>();
         final List<Integer> starts=new ArrayList<>();
-        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+
         int active=-1;
-        float fraction;
-        boolean scrolling, scrubbing, revealed;
+
+        boolean scrolling, scrubbing;
+        String highlight;
         final Runnable hide=()->{
-            if(scrolling||scrubbing)return;
-            revealed=false;
-            bubble.animate().alpha(0).scaleX(.72f).scaleY(.72f).setDuration(175).start();
-            animate().alpha(0).setDuration(205).start();
+            if(!scrolling&&!scrubbing)light(null);
         };
         Index(){
             super(h);setAlpha(0);
             setContentDescription("Drag to jump through the alphabet");
+        }
+        void light(String key){
+            if(Objects.equals(key,highlight))return;
+            highlight=key;
+            for(int i=0;i<grid.getChildCount();i++){
+                int pos=grid.getFirstVisiblePosition()+i;
+                if(pos>=visible.size())continue;
+                View child=grid.getChildAt(i);
+                float opacity=key==null||letter(visible.get(pos)).equals(key)?1:.38f;
+                child.animate().alpha(opacity).setDuration(h.prefs.getBoolean("calm",false)?0:key==null?180:95).start();
+            }
         }
         String letter(Entry a){
             if(a.title.isEmpty())return "#";
@@ -518,31 +569,15 @@ final class Apps extends BaseAdapter {
                 if(letters.isEmpty()||!letters.get(letters.size()-1).equals(key)){letters.add(key);starts.add(i);}
             }
             setVisibility(letters.size()>1?VISIBLE:GONE);
-            removeCallbacks(hide);active=-1;scrolling=scrubbing=revealed=false;
-            animate().cancel();setAlpha(0);bubble.animate().cancel();bubble.setAlpha(0);
+            removeCallbacks(hide);light(null);active=-1;scrolling=scrubbing=false;
+            animate().cancel();setAlpha(0);
             invalidate();
         }
         void show(int section,float at){
             if(section<0||section>=letters.size()||getVisibility()!=VISIBLE)return;
             removeCallbacks(hide);
-            fraction=Math.max(0,Math.min(1,at));
-            if(active!=section||!revealed){
-                revealed=true;
-                boolean change=section!=active;
-                active=section;
-                bubble.setText(letters.get(active));
-                bubble.setTextColor(h.ink);
-                bubble.setBackground(h.pill(h.accent,24));
-                bubble.setVisibility(VISIBLE);
-                if(change&&!h.prefs.getBoolean("calm",false)){
-                    bubble.setScaleX(scrubbing?1.27f:.84f);bubble.setScaleY(bubble.getScaleX());
-                }
-                float target=scrubbing?1.25f:1;
-                bubble.animate().alpha(1).scaleX(target).scaleY(target).setDuration(125).start();
-                animate().alpha(1).setDuration(90).start();
-            }
-            bubble.setTranslationY(h.dp(8)+fraction*Math.max(0,getHeight()-h.dp(50)));
-            invalidate();
+            active=section;
+            light(letters.get(section));
         }
         public void onScrollStateChanged(AbsListView v,int state){
             scrolling=state!=SCROLL_STATE_IDLE;
@@ -557,21 +592,18 @@ final class Apps extends BaseAdapter {
             int idx=Collections.binarySearch(starts,actual);
             show(idx<0?-idx-2:idx,(first+partial*gridColumns())/Math.max(1f,total-count+gridColumns()));
         }
-        public void onDraw(Canvas c){
-            paint.setColor(0x45ffffff);float x=getWidth()*.5f;
-            c.drawRoundRect(x-h.dp(1),h.dp(12),x+h.dp(1),getHeight()-h.dp(12),h.dp(1),h.dp(1),paint);
-        }
+
         public boolean onTouchEvent(MotionEvent e){
             if(letters.isEmpty())return false;
             if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_UP){
                 scrubbing=false;scrolling=false;
-                bubble.animate().scaleX(1).scaleY(1).setDuration(165).start();
+
                 postDelayed(hide,350);return true;
             }
             float t=Math.max(0,Math.min(1,e.getY()/Math.max(1,getHeight())));
             int i=Math.min(letters.size()-1,(int)(letters.size()*t));
             if(!scrubbing||i!=active){
-                if(!scrubbing)revealed=false;
+
                 scrubbing=true;
                 grid.setSelection(starts.get(i));performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             }
@@ -606,6 +638,8 @@ final class Apps extends BaseAdapter {
             box.addView(title,-1,h.dp(32));
         }
         Entry a=visible.get(i);
+        box.animate().cancel();
+        box.setAlpha(index==null||index.highlight==null||index.letter(a).equals(index.highlight)?1:.38f);
         bind(a,(ImageView)box.getChildAt(0));((TextView)box.getChildAt(1)).setText(a.title);
         return box;
     }

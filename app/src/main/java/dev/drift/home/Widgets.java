@@ -110,7 +110,7 @@ final class Widgets {
         if(ids.isEmpty())return;
         int id=ids.get(selected);
         int height=Math.max(64,Math.min(h.prefs.getInt("widgetHeight",132),
-                h.getResources().getConfiguration().screenHeightDp-490));
+                h.getResources().getConfiguration().screenHeightDp-490-(h.player.slot.getVisibility()==View.VISIBLE?72:0)));
         try{
             AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
             if(info==null)throw new IllegalStateException();

@@ -14,13 +14,15 @@ final class Studio {
     Studio(Home home){h=home;}
     final class Sheet {
         Dialog dialog=new Dialog(h);
+        boolean compact;
+        int tone=h.accent;
         LinearLayout body=h.stack(false);
         Sheet(String heading){
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             ScrollView scroll=new ScrollView(h);
             scroll.addView(body);
             body.setPadding(h.dp(18),h.dp(12),h.dp(18),h.dp(28));
-            body.setBackground(h.pill(h.ink,28));
+            body.setBackground(new Glass(h,h.accent,26,false));
             TextView title=h.label(heading,25);
             title.setTextColor(h.accent);title.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             title.setPadding(h.dp(12),h.dp(12),0,h.dp(12));
@@ -28,16 +30,25 @@ final class Studio {
             dialog.setContentView(scroll);
             Window w=dialog.getWindow();w.setGravity(Gravity.BOTTOM);
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setDimAmount(.38f);
+            w.setDimAmount(.27f);
             dialog.setCanceledOnTouchOutside(true);
+        }
+        void compact(int color){
+            compact=true;tone=color;
+            body.setPadding(h.dp(12),h.dp(9),h.dp(12),h.dp(10));
+            body.setBackground(new Glass(h,color,24,false));
+            dialog.getWindow().setDimAmount(.19f);
+            TextView title=(TextView)body.getChildAt(0);
+            title.setTextSize(17);title.setTextColor(Color.WHITE);title.setMaxLines(1);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         }
         void note(String text){
             TextView t=h.label(text,14);t.setTextColor(0xcfffffff);t.setGravity(Gravity.START);
             t.setPadding(h.dp(12),h.dp(6),h.dp(10),h.dp(14));body.addView(t,-1,-2);
         }
         void item(String text,Runnable run){
-            TextView t=h.label(text,16);t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-            t.setBackground(h.pill(0x13ffffff,18));t.setMinHeight(h.dp(52));
+            TextView t=h.label(text,compact?14:16);t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            t.setBackground(h.pill(0x13ffffff,compact?14:18));t.setMinHeight(h.dp(compact?44:52));
             t.setPadding(h.dp(18),h.dp(10),h.dp(12),h.dp(10));
             h.press(t,()->{dialog.dismiss();run.run();});
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=h.dp(6);
@@ -49,18 +60,18 @@ final class Studio {
             body.addView(actions,-1,-2);
         }
         void tile(String kind,String caption,Runnable run){
-            tile(new Glyph(h,kind,h.accent),caption,run);
+            tile(new Glyph(h,kind,tone),caption,run);
         }
         void tile(View icon,String caption,Runnable run){
             LinearLayout tile=h.stack(false);
-            tile.setBackground(h.pill(0x16ffffff,21));
-            int side=h.dp(icon instanceof Glyph?25:38);
+            tile.setBackground(compact?null:h.pill(0x12ffffff,18));
+            int side=h.dp(icon instanceof Glyph?(compact?20:22):36);
             tile.addView(icon,side,side);
             TextView name=h.label(caption,13);name.setMaxLines(1);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
             name.setPadding(2,h.dp(5),2,0);name.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             tile.addView(name,-1,-2);
             h.press(tile,()->{dialog.dismiss();run.run();});
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,h.dp(84),1);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,h.dp(compact?58:74),1);
             lp.setMargins(h.dp(3),h.dp(3),h.dp(3),h.dp(3));
             actions.addView(tile,lp);
         }
@@ -68,7 +79,7 @@ final class Studio {
         void present(View anchor){
             Window w=dialog.getWindow();
             w.setWindowAnimations(0);
-            int width=Math.min(h.root.getWidth()-h.dp(20),h.dp(anchor==null?480:344));
+            int width=Math.min(h.root.getWidth()-h.dp(20),h.dp(anchor==null?442:304));
             if(width<=0)width=h.dp(330);
             if(anchor!=null){
                 int[] pos=new int[2];anchor.getLocationInWindow(pos);
@@ -78,6 +89,8 @@ final class Studio {
                 WindowManager.LayoutParams lp=w.getAttributes();
                 lp.x=Math.max(h.dp(10),Math.min(h.root.getWidth()-width-h.dp(10),pos[0]+anchor.getWidth()/2-width/2));
                 lp.y=Math.max(0,(above?h.root.getHeight()-pos[1]:pos[1]+anchor.getHeight())-h.dp(20));
+                int space=(above?pos[1]:h.root.getHeight()-pos[1]-anchor.getHeight())-h.dp(26);
+                if(space<h.dp(280)){lp.y=h.dp(12);lp.gravity=Gravity.BOTTOM|Gravity.LEFT;}
                 w.setAttributes(lp);
                 body.setPivotY(0);
                 body.setPivotX(pos[0]+anchor.getWidth()/2-lp.x);
@@ -122,6 +135,7 @@ final class Studio {
             card.addView(control,h.dp(46),h.dp(48));
         }
         s.body.addView(card,-1,h.dp(90));
+        s.item("Random photo now",()->h.move(2));
         s.row();s.tile("photos","Photos",()->pick(false));s.tile("folder","Folder",()->pick(true));
         s.tile("cycle","Rotation",this::interval);
         s.row();s.tile("clock","Clock",this::appearance);s.tile("grid","Widgets",h.widgets::edit);
@@ -162,7 +176,13 @@ final class Studio {
             s.tile(dot,labels[i],()->{
                 h.prefs.edit().putInt("fixedAccent",color).apply();
                 if(h.sky.shown!=null)h.tint(h.sky.shown.accent,h.sky.shown.ink);
-                h.apps.filter();h.apps.updateIndicator(false);
+                h.apps.filter();h.apps.updateIndicator(false);h.apps.recolor();
+            });
+        }
+        if(android.os.Build.VERSION.SDK_INT>=33){
+            boolean themed=h.prefs.getBoolean("themed",true);
+            s.item("Themed app icons     "+(themed?"On":"Off"),()->{
+                h.prefs.edit().putBoolean("themed",!themed).apply();h.apps.recolor();
             });
         }
         boolean calm=h.prefs.getBoolean("calm",false);
@@ -171,6 +191,7 @@ final class Studio {
     }
     void settings(){
         Sheet s=new Sheet("Settings");
+        s.item("Media & notification previews",()->Playback.settings(h));
         s.item("Search preferences",this::learning);
         s.item("Sync system colors",this::sync);
         s.item("Choose default home app",()->h.open(new Intent(Settings.ACTION_HOME_SETTINGS)));
@@ -197,19 +218,24 @@ final class Studio {
     }
     void appearance(){
         Sheet s=new Sheet("Clock & atmosphere");
+        s.item("Design, size & position",h.design::editor);
         boolean clock=h.prefs.getBoolean("clock",true);
         s.item(clock?"Hide clock and date":"Show clock and date",()->{
             h.prefs.edit().putBoolean("clock",!clock).apply();h.updateChip();
         });
-        boolean bold=h.prefs.getBoolean("bold",false);
-        s.item(bold?"Use light numerals":"Use bold numerals",()->{
-            h.prefs.edit().putBoolean("bold",!bold).apply();h.updateChip();
+        boolean ml=h.prefs.getBoolean("ml",true);
+        s.item("Auto ML Kit depth    "+(ml?"On":"Off"),()->{
+            if(ml)h.engine.disable();
+            h.prefs.edit().putBoolean("ml",!ml).apply();h.updateChip();
+            if(!ml)h.engine.detect(h.sky.shown,false);
         });
         if(h.current!=null){
             String id=h.current;
-            if(h.sky.shown!=null)s.item("Select foreground subject",()->new Subject(h,h.sky.shown).edit());
-            s.item(h.depth?"Turn off depth":"Use landscape depth",()->{
-                if(!h.depth)h.prefs.edit().remove("mask."+id).apply();
+            if(!Library.art.contains(id))s.note(h.engine.state);
+            s.row();
+            s.tile("photos","ML Kit",()->h.engine.detect(h.sky.shown,true));
+            s.tile("grid","Refine",()->{if(h.sky.shown!=null)new Subject(h,h.sky.shown).edit();});
+            s.tile("clock",h.depth?"Depth off":"Skyline",()->{
                 h.prefs.edit().putBoolean("depth."+id,!h.depth).putBoolean("clock",true).apply();
                 h.updateChip();
             });
@@ -245,7 +271,7 @@ final class Studio {
     }
     void interval(){
         Sheet s=new Sheet("Rotation");
-        boolean shuffle=h.prefs.getBoolean("shuffle",false);
+        boolean shuffle=h.prefs.getBoolean("shuffle",true);
         s.item("Shuffle without repeats    "+(shuffle?"On":"Off"),()->{
             h.prefs.edit().putBoolean("shuffle",!shuffle).remove("seen").apply();interval();
         });
