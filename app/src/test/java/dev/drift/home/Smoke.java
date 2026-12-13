@@ -65,6 +65,74 @@ public class Smoke {
     assertNotEquals(b.getPixel(8,8),b.getPixel(8,b.getHeight()-8));
     h.studio.show();h.studio.manage();h.studio.appearance();h.studio.interval();
  }
+ @Test public void motionAndRecycledIcons() throws Exception {
+    assertTrue(MotionRoot.target(.28f,3f));
+    assertFalse(MotionRoot.target(.75f,-3f));
+    assertEquals(.37f,MotionRoot.spring(.37f,1,2,0),.0001f);
+    assertEquals(1,MotionRoot.spring(.37f,1,2,.435f),.003f);
+    RuntimeEnvironment.getApplication().getSharedPreferences("drift",0).edit().putBoolean("intro",true).commit();
+    Home h=Robolectric.buildActivity(Home.class).setup().get();
+    Apps.worker.submit(()->{}).get();idle();
+    Apps apps=h.apps;
+    apps.all.clear();
+    for(int i=0;i<120;i++){
+        Apps.Entry entry=new Apps.Entry();
+        entry.title=(char)('A'+i/5)+"pp "+i;
+        entry.key="component"+i;
+        entry.icon=Bitmap.createBitmap(42,42,Bitmap.Config.ARGB_8888);
+        Canvas c=new Canvas(entry.icon);
+        Paint paint=new Paint();paint.setColor(Color.HSVToColor(new float[]{i*31%360,.56f,1}));
+        c.drawCircle(21,21,20,paint);
+        apps.all.add(entry);
+    }
+    apps.filter();apps.dock();
+    android.view.View recycled=null;
+    for(int i=0;i<240;i++){
+        int row=i<120?i:239-i;
+        recycled=apps.getView(row,recycled,apps.grid);
+        android.widget.ImageView view=(android.widget.ImageView)((android.view.ViewGroup)recycled).getChildAt(0);
+        assertSame(apps.all.get(row).icon,((android.graphics.drawable.BitmapDrawable)view.getDrawable()).getBitmap());
+    }
+    assertEquals(24,apps.index.letters.size());
+    h.position(1);
+    int w=h.root.getWidth(),height=h.root.getHeight();
+    h.root.measure(android.view.View.MeasureSpec.makeMeasureSpec(w,1073741824),android.view.View.MeasureSpec.makeMeasureSpec(height,1073741824));
+    h.root.layout(0,0,w,height);
+    Bitmap b=Bitmap.createBitmap(w,height,Bitmap.Config.ARGB_8888);
+    h.root.draw(new Canvas(b));
+    if(Boolean.getBoolean("drift.preview"))try(java.io.FileOutputStream file=new java.io.FileOutputStream("drawer.png")){
+        b.compress(Bitmap.CompressFormat.PNG,100,file);
+    }
+    apps.query.setText("Bpp");
+    assertEquals(5,apps.getCount());
+    apps.query.setText("");
+    apps.pinned.performClick();
+    assertEquals(4,apps.getCount());
+    apps.menu(apps.all.get(0),recycled);
+    apps.edit(apps.all.get(0));
+    h.widgets.edit();
+ }
+ @Test public void skylineAndGesture() throws Exception {
+    Bitmap photo=Bitmap.createBitmap(192,320,Bitmap.Config.ARGB_8888);
+    Canvas canvas=new Canvas(photo);
+    Paint paint=new Paint();paint.setColor(Color.WHITE);
+    canvas.drawRect(0,0,192,144,paint);
+    Ridge edge=new Ridge(photo);
+    assertEquals(.45f,edge.level,.012f);
+    RuntimeEnvironment.getApplication().getSharedPreferences("drift",0).edit().putBoolean("intro",true).commit();
+    Home h=Robolectric.buildActivity(Home.class).setup().get();
+    idle();
+    int w=h.root.getWidth(),height=h.root.getHeight();
+    for(int i=0;i<4;i++){
+        android.view.MotionEvent event=android.view.MotionEvent.obtain(0,i*50,i==0?0:i==3?1:2,w*.5f,height*(.7f-i*.16f),0);
+        h.root.dispatchTouchEvent(event);
+        event.recycle();
+    }
+    h.slide.end();assertEquals(1,h.progress,.001f);
+    h.prefs.edit().putBoolean("depth.Ember",true).apply();
+    h.position(0);h.updateChip();assertTrue(h.depth);
+    h.studio.appearance();
+ }
  void idle() throws Exception {
     Library.io.submit(()->{}).get();
     Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();

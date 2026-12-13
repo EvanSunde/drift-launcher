@@ -43,9 +43,51 @@ final class Studio {
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=h.dp(6);
             body.addView(t,p);
         }
-        void show(){
+        LinearLayout actions;
+        void row(){
+            actions=h.stack(true);
+            body.addView(actions,-1,-2);
+        }
+        void tile(String kind,String caption,Runnable run){
+            tile(new Glyph(h,kind,h.accent),caption,run);
+        }
+        void tile(View icon,String caption,Runnable run){
+            LinearLayout tile=h.stack(false);
+            tile.setBackground(h.pill(0x16ffffff,21));
+            int side=h.dp(icon instanceof Glyph?25:38);
+            tile.addView(icon,side,side);
+            TextView name=h.label(caption,13);name.setMaxLines(1);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setPadding(2,h.dp(5),2,0);
+            tile.addView(name,-1,-2);
+            h.press(tile,()->{dialog.dismiss();run.run();});
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,h.dp(84),1);
+            lp.setMargins(h.dp(3),h.dp(3),h.dp(3),h.dp(3));
+            actions.addView(tile,lp);
+        }
+        void show(){present(null);}
+        void present(View anchor){
+            Window w=dialog.getWindow();
+            w.setWindowAnimations(0);
+            int width=Math.min(h.root.getWidth()-h.dp(20),h.dp(anchor==null?480:344));
+            if(width<=0)width=h.dp(330);
+            if(anchor!=null){
+                int[] pos=new int[2];anchor.getLocationInWindow(pos);
+                int mid=pos[1]+anchor.getHeight()/2;
+                boolean above=mid>h.root.getHeight()/2;
+                w.setGravity((above?Gravity.BOTTOM:Gravity.TOP)|Gravity.LEFT);
+                WindowManager.LayoutParams lp=w.getAttributes();
+                lp.x=Math.max(h.dp(10),Math.min(h.root.getWidth()-width-h.dp(10),pos[0]+anchor.getWidth()/2-width/2));
+                lp.y=Math.max(0,(above?h.root.getHeight()-pos[1]:pos[1]+anchor.getHeight())-h.dp(20));
+                w.setAttributes(lp);
+                body.setPivotY(above?10000:0);
+                body.setPivotX(pos[0]+anchor.getWidth()/2-lp.x);
+                body.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->v.setPivotY(above?v.getHeight():0));
+            }
             dialog.show();
-            dialog.getWindow().setLayout(-1,-2);
+            w.setLayout(width,-2);
+            body.setScaleX(.88f);body.setScaleY(.82f);body.setAlpha(.2f);
+            body.animate().alpha(1).scaleX(1).scaleY(1).setDuration(270)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(.7f)).start();
         }
     }
     void welcome(){
@@ -57,29 +99,36 @@ final class Studio {
         s.show();
     }
     void show(){
-        Sheet s=new Sheet("Wallpaper studio");
+        Sheet s=new Sheet("Home studio");
         int min=h.prefs.getInt("minutes",0);
-        s.note(h.chip.getText()+"     "+(min==0?"Paused":"Every "+min+" min"));
-        LinearLayout controls=h.stack(true);
-        for(int i=-1;i<=1;i++){
-            int dir=i;
-            TextView button=h.label(i<0?"Undo":i>0?"Next":min==0?"Play":"Pause",15);
-            button.setBackground(h.pill(h.accent,26));button.setTextColor(h.ink);
-            h.press(button,()->{
-                s.dialog.dismiss();
-                if(dir==0){
-                    if(min==0)interval();else schedule(0);
-                }else h.move(dir);
+        LinearLayout card=h.stack(true);
+        card.setBackground(h.pill(0x20ffffff,22));
+        ImageView photo=new ImageView(h);
+        photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if(h.sky.shown!=null)photo.setImageBitmap(h.sky.shown.image);
+        photo.setBackground(h.pill(h.accent,15));photo.setClipToOutline(true);
+        card.addView(photo,h.dp(54),h.dp(74));
+        card.setPadding(h.dp(8),h.dp(8),h.dp(8),h.dp(8));
+        String state=min==0?"Paused":"Every "+min+" min";
+        TextView track=h.label("Playlist   "+(h.playlist.indexOf(h.current)+1)+" / "+h.playlist.size()+"\n"+state,14);
+        track.setGravity(Gravity.CENTER_VERTICAL);track.setTextColor(h.accent);
+        card.addView(track,new LinearLayout.LayoutParams(0,-1,1));
+        h.press(card,()->{s.dialog.dismiss();manage();});
+        for(int dir:new int[]{-1,1}){
+            View control=h.apps.button(new Glyph(h,dir<0?"first":"next",h.accent),dir<0?"Undo":"Next",()->{
+                s.dialog.dismiss();h.move(dir);
             });
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,h.dp(48),1);p.setMargins(4,0,4,h.dp(14));
-            controls.addView(button,p);
+            card.addView(control,h.dp(46),h.dp(48));
         }
-        s.body.addView(controls,-1,-2);
-        s.item("Add photos",()->pick(false));
-        s.item("Watch a folder",()->pick(true));
-        s.item("Manage playlist   ·   "+h.playlist.size(),this::manage);
-        s.item("Rotation & shuffle",this::interval);
-        s.item("Clock & atmosphere",this::appearance);
+        s.body.addView(card,-1,h.dp(90));
+        s.row();s.tile("photos","Photos",()->pick(false));s.tile("folder","Folder",()->pick(true));
+        s.tile("cycle","Rotation",this::interval);
+        s.row();s.tile("clock","Clock",this::appearance);s.tile("grid","Widgets",h.widgets::edit);
+        s.tile("settings","Settings",this::settings);
+        s.show();
+    }
+    void settings(){
+        Sheet s=new Sheet("Settings");
         s.item("Search preferences",this::learning);
         s.item("Sync system colors",this::sync);
         s.item("Choose default home app",()->h.open(new Intent(Settings.ACTION_HOME_SETTINGS)));
@@ -114,6 +163,26 @@ final class Studio {
         s.item(bold?"Use light numerals":"Use bold numerals",()->{
             h.prefs.edit().putBoolean("bold",!bold).apply();h.updateChip();
         });
+        if(h.current!=null){
+            String id=h.current;
+            s.item(h.depth?"Turn off landscape depth":"Try landscape depth",()->{
+                h.prefs.edit().putBoolean("depth."+id,!h.depth).putBoolean("clock",true).apply();
+                h.updateChip();
+            });
+            if(h.depth){
+                s.note("Adjust the clock against the skyline. Saved for this picture.");
+                SeekBar offset=new SeekBar(h);offset.setMax(100);
+                offset.setProgress(h.prefs.getInt("offset."+id,50));
+                offset.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                    public void onProgressChanged(SeekBar b,int v,boolean user){
+                        h.prefs.edit().putInt("offset."+id,v).apply();h.placeTime();
+                    }
+                    public void onStartTrackingTouch(SeekBar b){s.dialog.getWindow().setDimAmount(0);}
+                    public void onStopTrackingTouch(SeekBar b){s.dialog.getWindow().setDimAmount(.38f);}
+                });
+                s.body.addView(offset,-1,h.dp(46));
+            }
+        }
         s.note("Home atmosphere   ·   drag to soften the landscape");
         SeekBar softness=new SeekBar(h);softness.setMax(95);
         softness.setProgress(h.prefs.getInt("soft",0));

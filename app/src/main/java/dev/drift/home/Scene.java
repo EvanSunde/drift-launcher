@@ -7,6 +7,7 @@ import java.util.Random;
 
 final class Scene {
     final Bitmap image, mist;
+    final Ridge ridge;
     final String id;
     final int accent, ink;
     final boolean failed;
@@ -38,6 +39,7 @@ final class Scene {
         }
         failed=index<0 && b==null;
         image=b==null?landscape(Math.max(0,index),w,h):b;
+        ridge=new Ridge(image);
         mist=Bitmap.createScaledBitmap(image,9,Math.max(8,9*h/w),true);
         float best=-1; int chosen=0;
         float[] hsv=new float[3];
