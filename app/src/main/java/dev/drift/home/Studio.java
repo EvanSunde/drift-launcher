@@ -57,7 +57,7 @@ final class Studio {
             int side=h.dp(icon instanceof Glyph?25:38);
             tile.addView(icon,side,side);
             TextView name=h.label(caption,13);name.setMaxLines(1);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            name.setPadding(2,h.dp(5),2,0);
+            name.setPadding(2,h.dp(5),2,0);name.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             tile.addView(name,-1,-2);
             h.press(tile,()->{dialog.dismiss();run.run();});
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,h.dp(84),1);
@@ -79,12 +79,13 @@ final class Studio {
                 lp.x=Math.max(h.dp(10),Math.min(h.root.getWidth()-width-h.dp(10),pos[0]+anchor.getWidth()/2-width/2));
                 lp.y=Math.max(0,(above?h.root.getHeight()-pos[1]:pos[1]+anchor.getHeight())-h.dp(20));
                 w.setAttributes(lp);
-                body.setPivotY(above?10000:0);
+                body.setPivotY(0);
                 body.setPivotX(pos[0]+anchor.getWidth()/2-lp.x);
                 body.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->v.setPivotY(above?v.getHeight():0));
             }
             dialog.show();
             w.setLayout(width,-2);
+            if(h.prefs.getBoolean("calm",false))return;
             body.setScaleX(.88f);body.setScaleY(.82f);body.setAlpha(.2f);
             body.animate().alpha(1).scaleX(1).scaleY(1).setDuration(270)
                 .setInterpolator(new android.view.animation.OvershootInterpolator(.7f)).start();
@@ -92,7 +93,7 @@ final class Studio {
     }
     void welcome(){
         Sheet s=new Sheet("Welcome to Drift");
-        s.note("Swipe up on the landscape for apps. Hold an app to pin it. Double tap open space to change the wallpaper, or hold it to open the studio.");
+        s.note("Swipe up for apps. Hold an icon to pin it or add it to the dock. Double tap open space for a new wallpaper, or hold it to open Home studio.");
         s.item("Explore home",()->{});
         s.item("Choose photos",()->pick(false));
         s.item("Watch a folder",()->pick(true));
@@ -124,7 +125,48 @@ final class Studio {
         s.row();s.tile("photos","Photos",()->pick(false));s.tile("folder","Folder",()->pick(true));
         s.tile("cycle","Rotation",this::interval);
         s.row();s.tile("clock","Clock",this::appearance);s.tile("grid","Widgets",h.widgets::edit);
+        s.tile("colors","Style",this::style);
+        s.row();s.tile("home","Modes",h.modes::show);s.tile("note","Notes",this::scratchpad);
         s.tile("settings","Settings",this::settings);
+        s.show();
+    }
+    void scratchpad(){
+        Sheet s=new Sheet("Scratchpad");
+        EditText input=new EditText(s.dialog.getContext());
+        input.setHint("A thought, list or link…");
+        input.setText(h.prefs.getString("note",""));
+        input.setGravity(Gravity.TOP);input.setPadding(h.dp(16),h.dp(14),h.dp(16),h.dp(14));
+        input.setBackground(h.pill(0x13ffffff,18));
+        input.setTextColor(Color.WHITE);input.setHintTextColor(0x98ffffff);
+        s.body.addView(input,-1,h.dp(156));
+        s.row();
+        s.tile("note","Copy",()->{
+            h.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Note",input.getText().toString()));
+        });
+        s.tile("down","Done",()->{});
+        s.dialog.setOnDismissListener(d->h.prefs.edit().putString("note",input.getText().toString()).apply());
+        s.dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        s.show();input.requestFocus();input.setSelection(input.length());
+    }
+    void style(){
+        Sheet s=new Sheet("Appearance");
+        s.note("Choose a highlight for controls, or match the wallpaper.");
+        s.row();
+        int[] tones={0,0xffb9d6ff,0xffb4ebca,0xffffc192,0xffdbbfff,0xfff5f3ef};
+        String[] labels={"Auto","Sky","Mint","Apricot","Iris","Pearl"};
+        for(int i=0;i<tones.length;i++){
+            int color=tones[i];
+            if(i==3)s.row();
+            View dot=new View(h);
+            dot.setBackground(h.pill(i==0&&h.sky.shown!=null?h.sky.shown.accent:color,22));
+            s.tile(dot,labels[i],()->{
+                h.prefs.edit().putInt("fixedAccent",color).apply();
+                if(h.sky.shown!=null)h.tint(h.sky.shown.accent,h.sky.shown.ink);
+                h.apps.filter();h.apps.updateIndicator(false);
+            });
+        }
+        boolean calm=h.prefs.getBoolean("calm",false);
+        s.item("Reduced motion     "+(calm?"On":"Off"),()->h.prefs.edit().putBoolean("calm",!calm).apply());
         s.show();
     }
     void settings(){
@@ -137,11 +179,11 @@ final class Studio {
     void learning(){
         Sheet s=new Sheet("Personal search");
         boolean enabled=h.prefs.getBoolean("learn",false);
-        s.note("Drift can count app launches from this home screen in four time periods each day. More frequent apps move up among equally close search matches. Counts stay on this device. Your dock and alphabetical list stay fixed.");
+        s.note("Drift can count app launches from this home screen in four time periods each day. Frequently opened apps appear in search suggestions for that time of day. Older suggestions fade over time. Counts stay on this device. Your dock and alphabetical list stay fixed.");
         s.item(enabled?"Pause learning":"Enable local learning",()->h.prefs.edit().putBoolean("learn",!enabled).apply());
         s.item("Clear all launch counts",()->{
             SharedPreferences.Editor edit=h.prefs.edit();
-            for(String key:h.prefs.getAll().keySet())if(key.startsWith("rank."))edit.remove(key);
+            for(String key:h.prefs.getAll().keySet())if(key.startsWith("rank.")||key.startsWith("lastUsed."))edit.remove(key);
             edit.apply();h.say("Launch counts cleared");
         });
         s.show();
@@ -165,12 +207,14 @@ final class Studio {
         });
         if(h.current!=null){
             String id=h.current;
-            s.item(h.depth?"Turn off landscape depth":"Try landscape depth",()->{
+            if(h.sky.shown!=null)s.item("Select foreground subject",()->new Subject(h,h.sky.shown).edit());
+            s.item(h.depth?"Turn off depth":"Use landscape depth",()->{
+                if(!h.depth)h.prefs.edit().remove("mask."+id).apply();
                 h.prefs.edit().putBoolean("depth."+id,!h.depth).putBoolean("clock",true).apply();
                 h.updateChip();
             });
             if(h.depth){
-                s.note("Adjust the clock against the skyline. Saved for this picture.");
+                s.note("Adjust the clock position for this picture.");
                 SeekBar offset=new SeekBar(h);offset.setMax(100);
                 offset.setProgress(h.prefs.getInt("offset."+id,50));
                 offset.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
@@ -213,7 +257,13 @@ final class Studio {
         s.show();
     }
     void manage(){
-        Sheet s=new Sheet("Your playlist");
+        Sheet s=new Sheet(h.prefs.getString("playlistName","Your playlist"));
+        CollectionsSheet library=new CollectionsSheet(h);
+        library.grid(s);
+        s.row();
+        s.tile("photos","Add",()->pick(false));
+        s.tile("pin","Save",library::save);
+        s.tile("folder","Playlists",library::open);
         boolean custom=!h.playlist.equals(Library.art);
         if(h.prefs.contains("folder")){
             s.note("Watching "+Uri.parse(h.prefs.getString("folder","")).getLastPathSegment()+" · Top level only");
@@ -229,21 +279,8 @@ final class Studio {
         if(!new Library(h).read("excluded").isEmpty())s.item("Restore excluded photos",()->h.change(l->{
             l.prefs.edit().remove("excluded").apply();l.reload();
         },true));
-        s.note(custom?"Tap a name to set it. Removing a photo here keeps the original file.":"Your photos replace these sample scenes when added.");
-        ListView list=new ListView(h);
-        List<String> snapshot=h.playlist;
-        List<String> titles=new ArrayList<>();
-        for(String key:snapshot){
-            String path=Uri.parse(key).getLastPathSegment();
-            if(path==null)path=key;
-            titles.add((key.equals(h.current)?"✓   ":"")+path.substring(path.lastIndexOf('/')+1));
-        }
-        list.setAdapter(new ArrayAdapter<>(h,android.R.layout.simple_list_item_1,titles));
-        list.setOnItemClickListener((p,v,i,id)->{
-            s.dialog.dismiss();h.change(l->l.step(0,snapshot.get(i)),true);
-        });
-        list.setOnTouchListener((v,e)->{v.getParent().requestDisallowInterceptTouchEvent(true);return false;});
-        s.body.addView(list,-1,h.dp(Math.min(256,52*titles.size())));s.show();
+        if(!custom)s.note("Choose photos or a folder to replace the sample scenes.");
+        s.show();
     }
     void pick(boolean folder){
         Intent i=new Intent(folder?Intent.ACTION_OPEN_DOCUMENT_TREE:Intent.ACTION_OPEN_DOCUMENT);

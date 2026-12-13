@@ -86,6 +86,7 @@ final class Library {
         }
     }
     void tick(){
+        Modes.check(this);
         scan();
         boolean due=QueuePolicy.due(System.currentTimeMillis(),prefs.getLong("last",0),prefs.getInt("minutes",0));
         step(due && list.contains(current)?1:0,null);

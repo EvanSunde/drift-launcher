@@ -41,11 +41,34 @@ final class Ridge {
     static final class Clock extends TextClock {
         final Home h;
         final Path clip=new Path();
+        final Paint erase=new Paint(Paint.FILTER_BITMAP_FLAG);
+        Bitmap mask;
+        float heightFraction;
+        String previous;
+        void load(String key){
+            String encoded=h.prefs.getString("mask."+key,"");
+            if(encoded.equals(previous))return;
+            previous=encoded;
+            java.util.BitSet bits=Subject.load(h,key);
+            mask=bits.isEmpty()?null:Subject.bitmap(bits,Color.BLACK);
+            if(mask!=null){
+                int first=bits.nextSetBit(0);
+                heightFraction=Math.max(.2f,Math.min(.62f,(first/Subject.W)/(float)Subject.H+.045f));
+                erase.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+            }
+        }
         Clock(Home home){super(home);h=home;}
         protected void onDraw(Canvas c){
             Scene scene=h.sky.shown;
             if(scene==null || !h.depth || h.progress>.38f || h.root.getWidth()==0){
                 super.onDraw(c);return;
+            }
+            if(mask!=null){
+                int saved=c.saveLayer(0,0,getWidth(),getHeight(),null);
+                super.onDraw(c);
+                erase.setAlpha((int)(255*Math.max(0,1-h.progress/.38f)));
+                c.drawBitmap(mask,null,new Rect(-getLeft(),-getTop(),h.root.getWidth()-getLeft(),h.root.getHeight()-getTop()),erase);
+                c.restoreToCount(saved);return;
             }
             clip.rewind();clip.moveTo(0,0);
             float[] ys=scene.ridge.line;

@@ -19,15 +19,24 @@ final class Apps extends BaseAdapter {
     final GridView grid;
     final List<Entry> visible=new ArrayList<>(),all=new ArrayList<>();
     static final ExecutorService worker=Executors.newSingleThreadExecutor();
-    final TextView count, pinned, alpha, bubble, empty;
+    final TextView title, count, pinned, alpha, grouped, bubble, empty;
+    final Categories categories;
+    final FrameLayout panel;
+    final View layoutButton;
+    int group=-1,tab;
     final Index index;
-    final LinearLayout bar;
+    final LinearLayout bar, tabs;
+    final FrameLayout navigation;
+    final View indicator;
     final View clear;
+    final TextView command;
+    final LinearLayout suggestions;
     boolean pinsOnly;
     static final class Entry {
         String title,key;
         ComponentName component;
         Bitmap icon;
+        int category=15;
     }
     Apps(Home home){
         h=home;
@@ -35,14 +44,16 @@ final class Apps extends BaseAdapter {
         handle.setBackground(h.pill(0x55ffffff,3));
         h.drawer.addView(handle,h.dp(42),h.dp(4));
         LinearLayout top=h.stack(true);
-        TextView title=h.label("All apps",29);
+        title=h.label("All apps",29);
+        title.setMaxLines(1);title.setAutoSizeTextTypeUniformWithConfiguration(15,29,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        h.press(title,()->{if(group>=0)switchTab(1,-1);else currentGrid().smoothScrollToPosition(0);});
         title.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         title.setLetterSpacing(-.035f);
         top.addView(title,new LinearLayout.LayoutParams(0,-1,1));
         count=h.label("",13);top.addView(count,-2,-1);
         Glyph layout=new Glyph(h,"grid",Color.WHITE);
 
-        View layoutButton=button(layout,"Change grid density",()->{
+        layoutButton=button(layout,"Change grid density",()->{
             int columns=gridColumns()==4?5:4;
             h.prefs.edit().putInt("columns",columns).apply();
             density();
@@ -50,39 +61,63 @@ final class Apps extends BaseAdapter {
         top.addView(layoutButton,h.dp(48),h.dp(48));
         top.addView(button(new Glyph(h,"down",Color.WHITE),"Close drawer",()->h.settle(false,false)),h.dp(48),h.dp(48));
         h.drawer.addView(top,-1,h.dp(62));
-        LinearLayout tabs=h.stack(true);
-        pinned=h.label("Pinned",14);
-        h.press(pinned,()->{pinsOnly=!pinsOnly;filter();gridTop();});
-        tabs.addView(pinned,h.dp(98),h.dp(44));
-        alpha=h.label("A – Z",14);
-        h.press(alpha,()->{pinsOnly=false;queryClear();filter();gridTop();});
-        tabs.addView(alpha,0,new LinearLayout.LayoutParams(h.dp(80),h.dp(44)));
-        tabs.addView(new Space(h),new LinearLayout.LayoutParams(0,1,1));
-        h.drawer.addView(tabs,-1,h.dp(48));
-        FrameLayout panel=new FrameLayout(h);
+        tabs=h.stack(true);
+        tab=0;
+        pinsOnly=tab==2;
+        navigation=new FrameLayout(h);
+        navigation.setBackground(h.pill(0x1affffff,32));
+        indicator=new View(h);
+        indicator.setBackground(h.pill(h.accent,26));
+        navigation.addView(indicator,new FrameLayout.LayoutParams(1,h.dp(48),Gravity.CENTER_VERTICAL));
+        tabs.setPadding(h.dp(5),0,h.dp(5),0);
+        alpha=h.label("A–Z",14);grouped=h.label("Categories",14);pinned=h.label("Pinned",14);
+        for(TextView t:new TextView[]{alpha,pinned,grouped}){
+            int mode=t==alpha?0:t==pinned?2:1;
+            t.setPadding(0,0,0,0);
+            t.setMaxLines(1);t.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            h.press(t,()->{if(mode!=tab)t.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);switchTab(mode,-1);});
+            tabs.addView(t,new LinearLayout.LayoutParams(0,h.dp(50),mode==1?1.47f:mode==2?1.08f:.8f));
+        }
+        tabs.addView(button(new Glyph(h,"search",Color.WHITE),"Search apps",this::startSearch),h.dp(48),h.dp(50));
+        navigation.addView(tabs,-1,-1);
+        tabs.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateIndicator(false));
+        command=h.label("",17);command.setVisibility(View.GONE);
+        command.setMaxLines(1);command.setEllipsize(TextUtils.TruncateAt.END);
+        h.drawer.addView(command,-1,h.dp(56));
+        suggestions=h.stack(true);suggestions.setVisibility(View.GONE);
+        h.drawer.addView(suggestions,-1,h.dp(72));
+        panel=new FrameLayout(h);
+        categories=new Categories(this);
+        panel.addView(categories.view,-1,-1);
+        categories.view.setVisibility(View.GONE);
         grid=new GridView(h);
         grid.setVerticalScrollBarEnabled(false);
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
-        grid.setSelector(h.pill(0x23ffffff,22));
+        grid.setSelector(h.pill(0x1fffffff,22));
         density();grid.setAdapter(this);
         grid.setOnItemClickListener((p,v,i,id)->launch(visible.get(i)));
         grid.setOnItemLongClickListener((p,v,i,id)->{menu(visible.get(i),v);return true;});
         FrameLayout.LayoutParams gp=new FrameLayout.LayoutParams(-1,-1);
-        gp.rightMargin=h.dp(28);panel.addView(grid,gp);
+        panel.addView(grid,gp);
         empty=h.label("Preparing apps…",16);panel.addView(empty,-1,-1);
         empty.setVisibility(View.VISIBLE);
-        index=new Index();panel.addView(index,new FrameLayout.LayoutParams(h.dp(30),-1,Gravity.RIGHT));
-        bubble=h.label("",30);bubble.setVisibility(View.INVISIBLE);
-        FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(h.dp(68),h.dp(68),Gravity.RIGHT);
-        bp.rightMargin=h.dp(36);panel.addView(bubble,bp);
+        index=new Index();panel.addView(index,new FrameLayout.LayoutParams(h.dp(18),-1,Gravity.RIGHT));
+        bubble=h.label("",15);bubble.setPadding(0,0,0,0);bubble.setVisibility(View.INVISIBLE);
+        FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(h.dp(32),h.dp(32),Gravity.RIGHT);
+        bp.rightMargin=0;panel.addView(bubble,bp);
         h.drawer.addView(panel,new LinearLayout.LayoutParams(-1,0,1));
+        grid.setOnScrollListener(index);
         bar=h.stack(true);
         bar.setPadding(h.dp(16),0,h.dp(4),0);
         bar.addView(new Glyph(h,"search",0xff171522),h.dp(21),h.dp(21));
         query=new EditText(h);
-        query.setHint("Search apps");query.setSingleLine();query.setPadding(h.dp(22),0,h.dp(16),0);
+        query.setHint("Apps, math or actions");query.setSingleLine();query.setPadding(h.dp(22),0,h.dp(16),0);
         query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        query.setOnEditorActionListener((v,action,event)->{if(!visible.isEmpty())launch(visible.get(0));return true;});
+        query.setOnEditorActionListener((v,action,event)->{
+            if(command.getVisibility()==View.VISIBLE)command.performClick();
+            else if(!visible.isEmpty()&&query.length()>0)launch(visible.get(0));
+            return true;
+        });
         query.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){}
@@ -90,10 +125,53 @@ final class Apps extends BaseAdapter {
         });
         query.setBackground(null);query.setPadding(h.dp(12),0,0,0);
         bar.addView(query,new LinearLayout.LayoutParams(0,-1,1));
-        clear=button(new Glyph(h,"close",0xff171522),"Clear search",this::queryClear);
+        clear=button(new Glyph(h,"close",0xff171522),"Close search",this::endSearch);
         clear.setVisibility(View.INVISIBLE);
         bar.addView(clear,h.dp(48),h.dp(48));
-        h.drawer.addView(bar,-1,h.dp(56));
+        navigation.addView(bar,-1,-1);bar.setVisibility(View.GONE);
+        h.drawer.addView(navigation,-1,h.dp(58));
+    }
+    void updateIndicator(boolean animate){
+        TextView t=tab==0?alpha:tab==1?grouped:pinned;
+        if(t.getWidth()==0)return;
+        if(indicator.getLayoutParams().width!=t.getWidth()){
+            indicator.getLayoutParams().width=t.getWidth();indicator.requestLayout();
+        }
+        indicator.setBackground(h.pill(h.accent,26));
+        indicator.animate().cancel();
+        if(animate)indicator.animate().translationX(t.getLeft()).setDuration(230)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(.5f)).start();
+        else indicator.setTranslationX(t.getLeft());
+    }
+    void startSearch(){
+        tabs.setVisibility(View.INVISIBLE);indicator.setVisibility(View.INVISIBLE);
+        bar.setVisibility(View.VISIBLE);clear.setVisibility(View.VISIBLE);
+        bar.setScaleX(.91f);bar.setAlpha(.4f);bar.animate().scaleX(1).alpha(1).setDuration(165).start();
+        query.requestFocus();filter();gridTop();
+        query.post(()->{if(query.hasFocus()&&h.active)h.getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(query,0);});
+    }
+    void endSearch(){
+        query.clearFocus();h.getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(query.getWindowToken(),0);
+        if(query.length()>0)queryClear();
+        bar.setVisibility(View.GONE);tabs.setVisibility(View.VISIBLE);indicator.setVisibility(View.VISIBLE);filter();
+    }
+    GridView currentGrid(){return categories.view.getVisibility()==View.VISIBLE?categories.view:grid;}
+    void switchTab(int t,int selected){
+        tab=t;group=selected;pinsOnly=t==2;
+        updateIndicator(!h.prefs.getBoolean("calm",false));
+        if(bar.getVisibility()==View.VISIBLE)endSearch();else filter();
+        if(selected>=0||tab!=1)gridTop();
+        h.getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(query.getWindowToken(),0);
+        query.clearFocus();
+        if(!h.prefs.getBoolean("calm",false)){
+            panel.setAlpha(.64f);panel.setTranslationY(h.dp(7));
+            panel.animate().alpha(1).translationY(0).setDuration(165).start();
+        }
+    }
+    boolean back(){
+        if(bar.getVisibility()==View.VISIBLE){endSearch();return true;}
+        if(group>=0){switchTab(1,-1);return true;}
+        return false;
     }
     void queryClear(){query.setText("");}
     void gridTop(){grid.setSelection(0);}
@@ -101,8 +179,8 @@ final class Apps extends BaseAdapter {
     void density(){
         int n=gridColumns();
         grid.setNumColumns(n);grid.setVerticalSpacing(h.dp(n==4?6:2));
-        grid.setPadding(0,h.dp(12),0,h.dp(10));
-        if(grid.getAdapter()!=null)grid.setAdapter(this);
+        grid.setPadding(h.dp(6),h.dp(10),h.dp(6),h.dp(12));
+        if(grid.getAdapter()!=null){grid.setAdapter(this);grid.setOnScrollListener(index);}
     }
     View button(View icon,String description,Runnable action){
         FrameLayout f=new FrameLayout(h);
@@ -140,44 +218,85 @@ final class Apps extends BaseAdapter {
                     Drawable d=pm.getDefaultActivityIcon();
                     d.setBounds(0,0,side,side);d.draw(c);
                 }
+                a.category=Categories.infer(a.title,r.activityInfo.packageName,r.activityInfo.applicationInfo.category);
                 a.icon.prepareToDraw();found.add(a);
             }
             found.sort((a,b)->a.title.compareToIgnoreCase(b.title));
             loaded=id;
             h.main.post(()->{
                 if(h.isDestroyed())return;
-                all.clear();all.addAll(found);filter();dock();
+                all.clear();all.addAll(found);categories.rebuild();filter();dock();
             });
         });
     }
     String bucket(Entry a){
         return "rank."+(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)/6)+"."+a.key;
     }
+    void suggestions(boolean show){
+        suggestions.removeAllViews();suggestions.setVisibility(View.GONE);
+        if(!show||!h.prefs.getBoolean("learn",false))return;
+        List<Entry> picks=new ArrayList<>();
+        Map<Entry,Float> rank=new HashMap<>();
+        long now=System.currentTimeMillis();
+        int hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY)/6;
+        for(Entry a:all){
+            String key="rank."+hour+"."+a.key;
+            int score=h.prefs.getInt(key,0);
+            if(score==0)continue;
+            double days=Math.max(0,now-h.prefs.getLong("lastUsed."+a.key,now))/86400000.0;
+            rank.put(a,(float)(score*Math.pow(.5,days/7)));picks.add(a);
+        }
+        if(picks.isEmpty())return;
+        picks.sort((a,b)->Float.compare(rank.get(b),rank.get(a)));
+        suggestions.setBackground(h.pill(0x16ffffff,20));
+        TextView prompt=h.label("For you",13);prompt.setTextColor(h.accent);
+        h.press(prompt,()->h.studio.learning());suggestions.addView(prompt,h.dp(76),-1);
+        int limit=h.getResources().getConfiguration().screenWidthDp<360?3:4;
+        for(Entry a:picks.subList(0,Math.min(picks.size(),limit))){
+            ImageView icon=new ImageView(h);icon.setContentDescription(a.title);bind(a,icon);
+            h.press(icon,()->launch(a));h.hold(icon,()->menu(a,icon));
+            suggestions.addView(icon,new LinearLayout.LayoutParams(0,h.dp(40),1));
+        }
+        suggestions.setVisibility(View.VISIBLE);
+    }
     void filter(){
         String term=query.getText().toString().trim().toLowerCase(Locale.ROOT);
         visible.clear();
-        for(Entry a:pinsOnly?pins():all)if(a.title.toLowerCase(Locale.ROOT).contains(term))visible.add(a);
+        boolean searching=!term.isEmpty();
+        boolean open=bar.getVisibility()==View.VISIBLE;
+        boolean cards=tab==1 && group<0 && !open && !searching;
+        boolean action=Commands.show(h,command,term);
+        suggestions(open&&!searching);
+        List<Entry> source=searching||open?all:pinsOnly?favorites():group>=0?categories.members.get(group):all;
+        for(Entry a:source)if(a.title.toLowerCase(Locale.ROOT).contains(term)
+            ||Categories.names[categories.assigned(a)].toLowerCase(Locale.ROOT).startsWith(term)) visible.add(a);
+        categories.view.setVisibility(cards?View.VISIBLE:View.GONE);
+        grid.setVisibility(cards?View.GONE:View.VISIBLE);
+        layoutButton.setVisibility(cards?View.GONE:View.VISIBLE);
+        title.setText(searching?"Results":open?"Search":cards?"Categories":group>=0?"‹  "+Categories.names[group]:pinsOnly?"Pinned apps":"All apps");
         if(!term.isEmpty() && h.prefs.getBoolean("learn",false)){
             Map<Entry,Integer> weights=new HashMap<>();
             for(Entry a:visible)weights.put(a,h.prefs.getInt(bucket(a),0));
             visible.sort((a,b)->Integer.compare(weights.get(b),weights.get(a)));
         }
-        if(!term.isEmpty())visible.sort(Comparator.comparingInt(a->a.title.toLowerCase(Locale.ROOT).indexOf(term)));
+        if(!term.isEmpty())visible.sort(Comparator.comparingInt(a->{int i=a.title.toLowerCase(Locale.ROOT).indexOf(term);return i<0?999:i;}));
         count.setText(String.valueOf(visible.size()));
-        clear.setVisibility(term.isEmpty()?View.INVISIBLE:View.VISIBLE);
-        pinned.setTextColor(pinsOnly?h.ink:Color.WHITE);
-        pinned.setBackground(pinsOnly?h.pill(h.accent,24):null);
-        alpha.setBackground(!pinsOnly&&term.isEmpty()?h.pill(h.accent,24):null);
-        alpha.setTextColor(!pinsOnly&&term.isEmpty()?h.ink:Color.WHITE);
+
+        int i=0;
+        for(TextView t:new TextView[]{alpha,grouped,pinned}){
+            boolean active=i++==tab&&!searching;
+            t.setTextColor(active?h.ink:0xddffffff);t.setSelected(active);
+        }
         empty.setText(pinsOnly&&term.isEmpty()?"Hold an app to pin it":"No matching apps");
-        empty.setVisibility(visible.isEmpty()?View.VISIBLE:View.GONE);
+        empty.setVisibility(visible.isEmpty()&&!action?View.VISIBLE:View.GONE);
         index.rebuild();
+        if(searching)gridTop();
         notifyDataSetChanged();
     }
     void launch(Entry a){
         if(h.prefs.getBoolean("learn",false)){
             String key=bucket(a);
-            h.prefs.edit().putInt(key,h.prefs.getInt(key,0)+1).apply();
+            h.prefs.edit().putInt(key,h.prefs.getInt(key,0)+1).putLong("lastUsed."+a.key,System.currentTimeMillis()).apply();
         }
         h.open(Intent.makeMainActivity(a.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
         h.settle(false,false);
@@ -196,10 +315,50 @@ final class Apps extends BaseAdapter {
     void save(List<Entry> list){
         List<String> keys=new ArrayList<>();
         for(Entry a:list)keys.add(a.key);
-        h.prefs.edit().putString("pins",TextUtils.join("|",keys)).apply();
+        android.content.SharedPreferences.Editor edit=h.prefs.edit();
+        if(!h.prefs.contains("favorites"))edit.putString("favorites",h.prefs.getString("pins",TextUtils.join("|",keys)));
+        edit.putString("pins",TextUtils.join("|",keys)).apply();
+    }
+    List<Entry> favorites(){
+        String stored=h.prefs.getString("favorites",null);
+        if(stored==null)return pins();
+        List<Entry> list=new ArrayList<>();
+        for(String key:stored.split("\\|"))for(Entry e:all)if(key.equals(e.key))list.add(e);
+        return list;
+    }
+    void favorite(Entry entry){
+        List<Entry> list=favorites();
+        if(!list.remove(entry))list.add(0,entry);
+        List<String> keys=new ArrayList<>();
+        for(Entry e:list)keys.add(e.key);
+        h.prefs.edit().putString("favorites",TextUtils.join("|",keys)).apply();
+        filter();
+        h.say(list.contains(entry)?"Added to Pinned":"Removed from Pinned");
+    }
+    void replacePin(Entry next){
+        Studio.Sheet s=h.studio.new Sheet("Replace a dock app");
+        s.note("Tap the app to replace with "+next.title+".");
+        List<Entry> list=pins();int i=0;
+        for(Entry app:list){
+            if(i++%3==0)s.row();
+            ImageView icon=new ImageView(h);bind(app,icon);
+            s.tile(icon,app.title,()->{list.set(list.indexOf(app),next);save(list);dock();filter();});
+        }
+        s.show();
+    }
+    void reorder(int from,int to){
+        List<Entry> list=pins();
+        if(from==to||from<0||to<0||Math.max(from,to)>=list.size())return;
+        list.add(to,list.remove(from));save(list);dock();filter();
+        for(int i=0;i<h.dock.getChildCount();i++){
+            View child=h.dock.getChildAt(i);
+            if(i==to){child.setScaleX(1.12f);child.setScaleY(1.12f);}
+            child.animate().scaleX(1).scaleY(1).setDuration(180).start();
+        }
     }
     void menu(Entry a,View anchor){
         List<Entry> list=pins();boolean pinned=list.contains(a);
+        boolean starred=favorites().contains(a);
         Studio.Sheet s=h.studio.new Sheet(a.title);
         ImageView logo=new ImageView(h);bind(a,logo);
         LinearLayout head=h.stack(true);
@@ -210,6 +369,10 @@ final class Apps extends BaseAdapter {
             s.dialog.dismiss();list.remove(a);list.add(0,a);save(list);dock();filter();
         }),h.dp(48),h.dp(48));
         s.body.addView(head,0,new LinearLayout.LayoutParams(-1,-2));
+        TextView category=h.label(Categories.names[categories.assigned(a)]+"    ·    Change category   ›",14);
+        category.setGravity(Gravity.CENTER_VERTICAL);category.setTextColor(h.accent);
+        h.press(category,()->{s.dialog.dismiss();categories.move(a);});
+        s.body.addView(category,-1,h.dp(46));
         LauncherApps service=h.getSystemService(LauncherApps.class);
         try{
             if(service.hasShortcutHostPermission()){
@@ -226,9 +389,10 @@ final class Apps extends BaseAdapter {
             }
         }catch(RuntimeException ignored){}
         s.row();
-        s.tile(pinned?"remove":"pin",pinned?"Unpin":"Pin",()->{
+        s.tile("pin",starred?"Unpin":"Pin",()->favorite(a));
+        s.tile(pinned?"remove":"home",pinned?"Undock":"Dock",()->{
             if(pinned)list.remove(a);
-            else if(list.size()>=5){h.say("Remove a pin first. The dock holds five apps.");return;}
+            else if(list.size()>=5){replacePin(a);return;}
             else list.add(a);
             save(list);dock();filter();
         });
@@ -315,7 +479,7 @@ final class Apps extends BaseAdapter {
             h.dock.addView(cell,new LinearLayout.LayoutParams(0,h.dp(70),1));
         }
         if(h.dock.getChildCount()==0){
-            TextView t=h.label("Hold an app to pin it here",15);
+            TextView t=h.label("Hold an app and choose Dock",15);
             h.press(t,()->h.settle(true,false));h.dock.addView(t,-1,-1);
         }
     }
@@ -325,58 +489,120 @@ final class Apps extends BaseAdapter {
             v.setTag(a.icon);
         }
     }
-    final class Index extends View {
+    final class Index extends View implements AbsListView.OnScrollListener {
         final List<String> letters=new ArrayList<>();
         final List<Integer> starts=new ArrayList<>();
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         int active=-1;
-        Index(){super(h);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(h.dp(11));}
+        float fraction;
+        boolean scrolling, scrubbing, revealed;
+        final Runnable hide=()->{
+            if(scrolling||scrubbing)return;
+            revealed=false;
+            bubble.animate().alpha(0).scaleX(.72f).scaleY(.72f).setDuration(175).start();
+            animate().alpha(0).setDuration(205).start();
+        };
+        Index(){
+            super(h);setAlpha(0);
+            setContentDescription("Drag to jump through the alphabet");
+        }
+        String letter(Entry a){
+            if(a.title.isEmpty())return "#";
+            int ch=a.title.codePointAt(0);
+            return Character.isLetter(ch)?new String(Character.toChars(Character.toUpperCase(ch))):"#";
+        }
         void rebuild(){
             starts.clear();letters.clear();
-            if(query.length()==0 && !pinsOnly)for(int i=0;i<visible.size();i++){
-                String name=visible.get(i).title;
-                char ch=name.isEmpty()?'#':Character.toUpperCase(name.charAt(0));
-                String l=ch>='A'&&ch<='Z'?String.valueOf(ch):"#";
-                if(!letters.contains(l)){letters.add(l);starts.add(i);}
+            if(query.length()==0 && bar.getVisibility()!=View.VISIBLE && tab==0)for(int i=0;i<visible.size();i++){
+                String key=letter(visible.get(i));
+                if(letters.isEmpty()||!letters.get(letters.size()-1).equals(key)){letters.add(key);starts.add(i);}
             }
-            setVisibility(letters.size()>1?VISIBLE:GONE);invalidate();
+            setVisibility(letters.size()>1?VISIBLE:GONE);
+            removeCallbacks(hide);active=-1;scrolling=scrubbing=revealed=false;
+            animate().cancel();setAlpha(0);bubble.animate().cancel();bubble.setAlpha(0);
+            invalidate();
+        }
+        void show(int section,float at){
+            if(section<0||section>=letters.size()||getVisibility()!=VISIBLE)return;
+            removeCallbacks(hide);
+            fraction=Math.max(0,Math.min(1,at));
+            if(active!=section||!revealed){
+                revealed=true;
+                boolean change=section!=active;
+                active=section;
+                bubble.setText(letters.get(active));
+                bubble.setTextColor(h.ink);
+                bubble.setBackground(h.pill(h.accent,24));
+                bubble.setVisibility(VISIBLE);
+                if(change&&!h.prefs.getBoolean("calm",false)){
+                    bubble.setScaleX(scrubbing?1.27f:.84f);bubble.setScaleY(bubble.getScaleX());
+                }
+                float target=scrubbing?1.25f:1;
+                bubble.animate().alpha(1).scaleX(target).scaleY(target).setDuration(125).start();
+                animate().alpha(1).setDuration(90).start();
+            }
+            bubble.setTranslationY(h.dp(8)+fraction*Math.max(0,getHeight()-h.dp(50)));
+            invalidate();
+        }
+        public void onScrollStateChanged(AbsListView v,int state){
+            scrolling=state!=SCROLL_STATE_IDLE;
+            if(scrolling)onScroll(v,v.getFirstVisiblePosition(),v.getChildCount(),v.getCount());
+            else{removeCallbacks(hide);postDelayed(hide,420);}
+        }
+        public void onScroll(AbsListView v,int first,int count,int total){
+            if(!scrolling||scrubbing||letters.isEmpty()||count==0||grid.getChildCount()==0)return;
+            View row=grid.getChildAt(0);
+            float partial=Math.min(1,Math.max(0,-row.getTop()/(float)Math.max(1,row.getHeight())));
+            int actual=Math.min(visible.size()-1,first+(partial>.68f?gridColumns():0));
+            int idx=Collections.binarySearch(starts,actual);
+            show(idx<0?-idx-2:idx,(first+partial*gridColumns())/Math.max(1f,total-count+gridColumns()));
         }
         public void onDraw(Canvas c){
-            float step=getHeight()/(float)Math.max(1,letters.size());
-            int skip=Math.max(1,(int)Math.ceil(h.dp(12)/Math.max(1,step)));
-            for(int i=0;i<letters.size();i++){
-                if(i%skip!=0 && active!=i)continue;
-                paint.setColor(active==i?h.accent:0xbaffffff);
-                c.drawText(letters.get(i),getWidth()/2f,(i+.5f)*step+h.dp(4),paint);
-            }
+            paint.setColor(0x45ffffff);float x=getWidth()*.5f;
+            c.drawRoundRect(x-h.dp(1),h.dp(12),x+h.dp(1),getHeight()-h.dp(12),h.dp(1),h.dp(1),paint);
         }
         public boolean onTouchEvent(MotionEvent e){
             if(letters.isEmpty())return false;
             if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_UP){
-                active=-1;invalidate();bubble.animate().alpha(0).scaleX(.6f).scaleY(.6f).setDuration(135).start();return true;
+                scrubbing=false;scrolling=false;
+                bubble.animate().scaleX(1).scaleY(1).setDuration(165).start();
+                postDelayed(hide,350);return true;
             }
-            int i=Math.max(0,Math.min(letters.size()-1,(int)(letters.size()*e.getY()/getHeight())));
-            if(i!=active){
-                active=i;invalidate();grid.setSelection(starts.get(i));
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                bubble.setText(letters.get(i));bubble.setTextColor(h.ink);bubble.setBackground(h.pill(h.accent,34));
-                bubble.setVisibility(VISIBLE);bubble.animate().alpha(1).scaleX(1).scaleY(1).setDuration(85).start();
+            float t=Math.max(0,Math.min(1,e.getY()/Math.max(1,getHeight())));
+            int i=Math.min(letters.size()-1,(int)(letters.size()*t));
+            if(!scrubbing||i!=active){
+                if(!scrubbing)revealed=false;
+                scrubbing=true;
+                grid.setSelection(starts.get(i));performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             }
-            bubble.setTranslationY(Math.max(0,Math.min(getHeight()-bubble.getHeight(),e.getY()-bubble.getHeight()/2f)));
-            return true;
+            show(i,t);return true;
         }
     }
     public int getCount(){return visible.size();}
     public Object getItem(int i){return visible.get(i);}
     public long getItemId(int i){return i;}
+    android.animation.StateListAnimator pressAnimator(){
+        android.animation.StateListAnimator animator=new android.animation.StateListAnimator();
+        for(boolean pressed:new boolean[]{true,false}){
+            float value=pressed?.91f:1;
+            android.animation.ObjectAnimator scale=android.animation.ObjectAnimator.ofPropertyValuesHolder((Object)null,
+                android.animation.PropertyValuesHolder.ofFloat("scaleX",value),
+                android.animation.PropertyValuesHolder.ofFloat("scaleY",value));
+            scale.setDuration(h.prefs.getBoolean("calm",false)?0:pressed?85:165);
+            if(!pressed)scale.setInterpolator(new android.view.animation.OvershootInterpolator(.6f));
+            animator.addState(pressed?new int[]{android.R.attr.state_pressed}:new int[0],scale);
+        }
+        return animator;
+    }
     public View getView(int i,View row,ViewGroup parent){
         LinearLayout box=(LinearLayout)row;
         if(box==null || !Integer.valueOf(gridColumns()).equals(box.getTag())){
             box=h.stack(false);box.setTag(gridColumns());
-            int size=h.dp(gridColumns()==4?48:40);
+            box.setStateListAnimator(pressAnimator());
+            int size=h.dp(gridColumns()==4?46:39);
             box.setLayoutParams(new AbsListView.LayoutParams(-1,h.dp(gridColumns()==4?88:78)));
             box.addView(new ImageView(h),size,size);
-            TextView title=h.label("",12);title.setPadding(2,0,2,0);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);
+            TextView title=h.label("",12);title.setPadding(h.dp(2),0,h.dp(2),0);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);
             box.addView(title,-1,h.dp(32));
         }
         Entry a=visible.get(i);

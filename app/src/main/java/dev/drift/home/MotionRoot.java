@@ -13,6 +13,13 @@ final class MotionRoot extends FrameLayout {
     float startX,startY,initial,focusX;
     boolean eligible,dragging;
     Apps.Entry cover;
+    int from=-1,to=-1;
+    boolean reorder;
+    int dockIndex(float x){
+        int count=h.dock.getChildCount();
+        float local=x-h.base.getLeft()-h.dock.getLeft();
+        return Math.max(0,Math.min(count-1,(int)(local*count/Math.max(1,h.dock.getWidth()))));
+    }
     VelocityTracker tracker;
     MotionRoot(Home home){
         super(home);h=home;slop=ViewConfiguration.get(h).getScaledTouchSlop();
@@ -26,9 +33,12 @@ final class MotionRoot extends FrameLayout {
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
                 initial=h.progress;startX=e.getX();startY=e.getY();dragging=false;
+                reorder=false;
+                from=initial==0 && over(h.dock,e)&&h.dock.getChildCount()>1?dockIndex(startX):-1;
+                to=from;
                 cover=initial==0?h.apps.coverAt(e):null;
-                eligible=initial<1?!over(h.widgets.slot,e): (!over(h.apps.bar,e) && !over(h.apps.index,e)
-                    && (!over(h.apps.grid,e)||!h.apps.grid.canScrollVertically(-1)));
+                eligible=initial<1?!over(h.widgets.slot,e): (!over(h.apps.navigation,e) && !over(h.apps.index,e)
+                    && (!over(h.apps.currentGrid(),e)||!h.apps.currentGrid().canScrollVertically(-1)));
                 if(tracker!=null)tracker.recycle();
                 tracker=VelocityTracker.obtain();tracker.addMovement(e);
                 if(initial>0&&initial<1 && h.slide!=null&&h.slide.isRunning()){
@@ -38,6 +48,10 @@ final class MotionRoot extends FrameLayout {
             case MotionEvent.ACTION_MOVE:
                 if(!eligible||e.getPointerCount()!=1)break;
                 if(tracker!=null)tracker.addMovement(e);
+                float dx=e.getX()-startX;
+                if(from>=0 && Math.abs(dx)>slop*1.5f && Math.abs(dx)>Math.abs(dy)){
+                    reorder=true;dragging=true;cover=null;return true;
+                }
                 if(Math.abs(dy)>slop && Math.abs(dy)>Math.abs(e.getX()-startX)){
                     if((initial==1&&dy<0)||(initial==0&&dy>0)){
                         eligible=false;break;
@@ -56,6 +70,27 @@ final class MotionRoot extends FrameLayout {
         float travel=Math.max(1,getHeight()*.66f);
         focusX=e.getX();
         int action=e.getActionMasked();
+        if(reorder){
+            int target=dockIndex(e.getX());
+            if(target!=to){to=target;performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
+            int width=h.dock.getWidth()/Math.max(1,h.dock.getChildCount());
+            boolean done=action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL;
+            for(int i=0;i<h.dock.getChildCount();i++){
+                View item=h.dock.getChildAt(i);
+                if(i==from){
+                    item.setTranslationX(done?0:Math.max(-from*width,Math.min((h.dock.getChildCount()-1-from)*width,e.getX()-startX)));
+                    item.setTranslationY(done?0:-h.dp(9));item.setTranslationZ(done?0:h.dp(6));
+                }else{
+                    float offset=i>from&&i<=to?-width:i<from&&i>=to?width:0;
+                    if(done||item.getTranslationX()!=offset)item.animate().translationX(done?0:offset).setDuration(100).start();
+                }
+            }
+            if(done){
+                if(action==MotionEvent.ACTION_UP)h.apps.reorder(from,to);
+                dragging=reorder=false;tracker.recycle();tracker=null;
+            }
+            return true;
+        }
         if(cover!=null){
             float distance=Math.max(0,startY-e.getY());
             h.dock.setTranslationY(-Math.min(h.dp(18),distance*.25f));
@@ -92,7 +127,7 @@ final class MotionRoot extends FrameLayout {
             float p=h.progress,w=getWidth(),height=getHeight(),arc=4*p*(1-p);
             float edge=height*(1-p),r=h.dp(38)*arc;
             float x=Math.max(w*.2f,Math.min(w*.8f,focusX));
-            float lift=h.dp(62)*arc;
+            float lift=h.dp(40)*arc;
             surface.rewind();surface.moveTo(0,height);surface.lineTo(0,edge+r);
             surface.quadTo(0,edge,r,edge);
             surface.cubicTo(x*.58f,edge,x*.64f,edge-lift,x,edge-lift);

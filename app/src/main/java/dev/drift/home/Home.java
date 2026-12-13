@@ -19,6 +19,9 @@ public final class Home extends Activity {
     FrameLayout root;
     LinearLayout base, dock, drawer;
     TextView chip, search;
+    LinearLayout bottom;
+    Modes modes;
+    int displayedMode=-1;
     TextClock clock,date;
     Space beforeTime,afterTime;
     boolean depth;
@@ -63,6 +66,7 @@ public final class Home extends Activity {
     void press(View v,Runnable action){
         v.setOnClickListener(a->action.run());
         v.setOnTouchListener((a,e)->{
+            if(prefs.getBoolean("calm",false))return false;
             float scale=e.getActionMasked()==MotionEvent.ACTION_DOWN?.93f:1;
             if(e.getActionMasked()!=MotionEvent.ACTION_MOVE)
                 a.animate().scaleX(scale).scaleY(scale).setDuration(scale==1?155:80).start();
@@ -98,21 +102,31 @@ public final class Home extends Activity {
         clock.setTypeface(Typeface.create("sans-serif-light",0));clock.setLetterSpacing(-.055f);
         clock.setIncludeFontPadding(false);clock.setShadowLayer(dp(12),0,dp(3),0x40000000);
         clock.setAutoSizeTextTypeUniformWithConfiguration(32,122,2,android.util.TypedValue.COMPLEX_UNIT_DIP);
-        base.addView(clock,-1,dp(getResources().getConfiguration().screenHeightDp<560?70:144));
+        int height=getResources().getConfiguration().screenHeightDp;
+        base.addView(clock,-1,dp(height<460?62:height<660?110:142));
         press(clock,()->open(new Intent(AlarmClock.ACTION_SHOW_ALARMS)));
         hold(clock,()->studio.appearance());
         base.addView(afterTime,new LinearLayout.LayoutParams(1,0,.84f));
+        modes=new Modes(this);
         widgets=new Widgets(this);
-        chip=label("Wallpapers",13);
-        chip.setPadding(dp(18),0,dp(18),0);
-        base.addView(chip,-2,dp(48));
-        press(chip,()->studio.show());hold(chip,()->move(-1));
-        base.addView(new Space(this),1,dp(16));
-        dock=stack(true);base.addView(dock,-1,dp(74));
-        base.addView(new Space(this),1,dp(10));
-        search=label("Search apps",16);
-        base.addView(search,-1,dp(54));
-        press(search,()->settle(true,true));hold(search,()->studio.show());
+        dock=stack(true);base.addView(dock,-1,dp(70));
+        base.addView(new Space(this),1,dp(8));
+        bottom=stack(true);
+        bottom.setPadding(dp(5),0,dp(5),0);
+        base.addView(bottom,-1,dp(58));
+        chip=label("Everyday",13);
+        chip.setMaxLines(1);chip.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        bottom.addView(chip,dp(92),dp(48));
+        press(chip,()->modes.show());hold(chip,()->move(-1));
+        LinearLayout find=stack(true);
+        find.addView(new Glyph(this,"search",Color.WHITE),dp(18),dp(18));
+        search=label("Search",15);
+        find.addView(search,-2,-2);
+        bottom.addView(find,new LinearLayout.LayoutParams(0,-1,1));
+        press(find,()->settle(true,true));hold(find,()->studio.scratchpad());
+        FrameLayout edit=new FrameLayout(this);edit.setContentDescription("Home studio");
+        edit.addView(new Glyph(this,"settings",Color.WHITE),new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));
+        bottom.addView(edit,dp(48),dp(48));press(edit,()->studio.show());
         drawer=stack(false);drawer.setClickable(true);drawer.setVisibility(View.INVISIBLE);
         drawer.setPadding(dp(14),dp(26),dp(14),dp(14));root.addView(drawer,-1,-1);
         apps=new Apps(this);studio=new Studio(this);
@@ -121,7 +135,8 @@ public final class Home extends Activity {
         root.setOnApplyWindowInsetsListener((v,i)->{
             int top=i.getSystemWindowInsetTop(), bottom=i.getSystemWindowInsetBottom();
             int left=i.getSystemWindowInsetLeft(),right=i.getSystemWindowInsetRight();
-            base.setPadding(dp(19)+left,dp(20)+top,dp(19)+right,dp(16)+bottom);
+            int side=dp(getResources().getConfiguration().screenWidthDp<360?12:18);
+            base.setPadding(side+left,dp(10)+top,side+right,dp(12)+Math.min(bottom,i.getStableInsetBottom()));
             drawer.setPadding(dp(14)+left,dp(8)+top,dp(14)+right,dp(14)+bottom);
             return i.consumeSystemWindowInsets();
         });
@@ -147,10 +162,10 @@ public final class Home extends Activity {
         drawer.setVisibility(p==0?View.INVISIBLE:View.VISIBLE);
         drawer.setTranslationY(rest*root.getHeight());
         drawer.setAlpha(Math.min(1,p*3));
-        apps.grid.setScaleX(1-.085f*rest);
-        apps.grid.setScaleY(1-.085f*rest);
-        apps.grid.setTranslationY(dp(46)*rest);
-        apps.bar.setTranslationY(dp(26)*rest);
+        apps.panel.setScaleX(1-.085f*rest);
+        apps.panel.setScaleY(1-.085f*rest);
+        apps.panel.setTranslationY(dp(46)*rest);
+        apps.navigation.setTranslationY(dp(26)*rest);
         base.setAlpha(1-Math.min(1,p*1.35f));
         base.setScaleX(1-.11f*p);base.setScaleY(1-.11f*p);
         base.setTranslationY(-dp(66)*p);
@@ -166,6 +181,7 @@ public final class Home extends Activity {
     }
     void release(boolean show,boolean focus,float velocity){
         if(slide!=null)slide.cancel();
+        base.animate().cancel();
         if(!show){
             getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(),0);
             apps.query.clearFocus();
@@ -174,23 +190,21 @@ public final class Home extends Activity {
         float speed=Math.max(-7,Math.min(7,velocity));
         slide=ValueAnimator.ofFloat(0,1);
         slide.setInterpolator(new android.view.animation.LinearInterpolator());
-        slide.setDuration(from==end?0:435);
+        slide.setDuration(from==end||prefs.getBoolean("calm",false)?0:435);
         slide.addUpdateListener(v->{
             float t=(Float)v.getAnimatedValue();
             position(t>=1?end:MotionRoot.spring(from,end,speed,t*.435f));
-            if(t>=1&&!show&&apps.query.length()>0)apps.query.setText("");
+            if(t>=1&&!show){
+                if(apps.bar.getVisibility()==View.VISIBLE)apps.endSearch();
+                if(apps.tab!=0){apps.switchTab(0,-1);apps.updateIndicator(false);}
+            }
         });
         slide.start();
         if(focus){
-            apps.query.postDelayed(()->{
-                if(progress>.85f&&active){
-                    apps.query.requestFocus();
-                    getSystemService(InputMethodManager.class).showSoftInput(apps.query,0);
-                }
-            },240);
+            apps.query.postDelayed(()->{if(progress>.85f&&active)apps.startSearch();},185);
         }
     }
-    public void onBackPressed(){ if(progress>0)settle(false,false); }
+    public void onBackPressed(){ if(progress>0&&!apps.back())settle(false,false); }
     public void onNewIntent(Intent i){super.onNewIntent(i);settle(false,false);}
     public void onStart(){super.onStart();widgets.start();}
     public void onStop(){widgets.stop();super.onStop();}
@@ -217,7 +231,7 @@ public final class Home extends Activity {
                 if(version!=revision)return;
                 current=lib.current;playlist=lib.list;
                 if(scene!=null)sky.replace(scene);
-                if(report&&scene==null&&lib.error==null&&playlist.size()==1)say("Add another photo to rotate wallpapers");
+
                 if(scene!=null&&scene.failed)say("Picture unavailable. Showing Ember. Remove or reselect this image.");
                 updateChip();
             });
@@ -226,11 +240,13 @@ public final class Home extends Activity {
     void placeTime(){
         if(sky.shown==null || current==null)return;
         depth=prefs.getBoolean("depth."+current,false);
+        Ridge.Clock digits=(Ridge.Clock)clock;
+        digits.load(current);
         int room=beforeTime.getHeight()+afterTime.getHeight();
         if(room<=0)return;
         float ratio=.16f;
         if(depth){
-            float target=sky.shown.ridge.level*root.getHeight()-clock.getHeight()*.84f;
+            float target=(digits.mask==null?sky.shown.ridge.level:digits.heightFraction)*root.getHeight()-clock.getHeight()*.84f;
             int offset=dp(prefs.getInt("offset."+current,50)-50);
             ratio=Math.max(0,Math.min(1,(target+offset-base.getPaddingTop()-date.getHeight())/room));
         }
@@ -243,18 +259,25 @@ public final class Home extends Activity {
         clock.invalidate();
     }
     void updateChip(){
-        String name=Library.art.contains(current)?current:"Playlist";
-        chip.setText(name+"    ·    "+(playlist.indexOf(current)+1)+" / "+playlist.size()+"     ›");
-        clock.setVisibility(prefs.getBoolean("clock",true)?View.VISIBLE:View.INVISIBLE);
+        int mode=prefs.getInt("mode",0);
+        chip.setText(Modes.names[mode]);
+        if(displayedMode!=mode){
+            if(displayedMode>=0){
+                apps.density();apps.dock();apps.filter();
+                if(progress==0&&!prefs.getBoolean("calm",false)){base.setAlpha(.6f);base.animate().alpha(1).setDuration(210).start();}
+                sky.invalidate();
+            }
+            displayedMode=mode;
+        }
+        clock.setVisibility(prefs.getBoolean("clock",true)?View.VISIBLE:View.GONE);
         date.setVisibility(clock.getVisibility());
         clock.setTypeface(Typeface.create(prefs.getBoolean("bold",false)?"sans-serif-black":"sans-serif-light",0));
         placeTime();
     }
     void tint(int color,int dark){
-        accent=color;ink=dark;
-        chip.setTextColor(accent);chip.setBackground(pill((ink&0xffffff)|0xab000000,28));
-        dock.setBackground(pill((ink&0xffffff)|0x99000000,30));
-        search.setBackground(pill(accent,28));search.setTextColor(ink);
+        int fixed=prefs.getInt("fixedAccent",0);accent=fixed==0?color:fixed;ink=dark;
+        chip.setTextColor(ink);chip.setBackground(pill(accent,25));
+        bottom.setBackground(pill((ink&0xffffff)|0xc4000000,32));
         apps.bar.setBackground(pill(accent,30));apps.query.setTextColor(ink);
         apps.query.setHintTextColor((ink&0xffffff)|0xb0000000);
     }
@@ -272,12 +295,13 @@ public final class Home extends Activity {
             if(fade!=null)fade.cancel();
             old=shown;shown=next;
             int a=accent,b=ink;
-            fade=ValueAnimator.ofFloat(0,1);fade.setDuration(old==null?0:520);
+            fade=ValueAnimator.ofFloat(0,1);fade.setDuration(old==null||prefs.getBoolean("calm",false)?0:520);
             ArgbEvaluator mix=new ArgbEvaluator();
             fade.addUpdateListener(v->{
                 blend=(Float)v.getAnimatedValue();
                 if(blend>=1)old=null;
                 tint((int)mix.evaluate(blend,a,next.accent),(int)mix.evaluate(blend,b,next.ink));
+                if(blend>=1){apps.filter();apps.updateIndicator(false);}
                 invalidate();
             });
             fade.start();

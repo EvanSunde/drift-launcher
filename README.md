@@ -1,38 +1,46 @@
-# Drift 0.2 • Android launcher preview
+# Drift 0.3
 
-Drift runs on Android 9 and later. This preview contains an original launcher and an optional live wallpaper service in the same APK. It uses Android framework APIs and has no network permission. A cloud file provider you select can still fetch photos on your behalf.
+An Android home screen with wallpaper playlists, an optional system wallpaper service, and local app categorization. Android 9 or later.
 
-## Try it safely
+## Install or update
 
-1. Install the test APK and open Drift from your existing launcher. No default changes are required.
-2. Double tap blank space between the clock and dock to change the landscape. Hold the playlist chip to undo, or tap it to open Home studio.
-3. Choose **Photos** for a multi-selection or **Folder** for one directory. They share a single queue. The first personal images replace the three samples. Tap the playlist thumbnail to manage it. File names come from Android document identifiers and may be numeric.
-4. Choose **Rotation**. Rotation starts paused. The home screen checks every 30 seconds and on resume. Android can delay scheduled background work, which runs at most about every 15 minutes. Short intervals work best with Drift visible. Only the top level of the folder is scanned. Removing a photo from rotation never deletes the original.
-5. To apply the same wallpaper outside Drift, choose **Settings → Sync system colors** and confirm the Android wallpaper preview. This replaces the wallpaper on the selected screens. Back up a unique existing wallpaper before replacing it. Android controls the resulting system palette. Drift can run without this step.
-6. Swipe up from the landscape or tap **Search apps**. Hold an app to pin it, see app info or open supported shortcuts once Drift is the default launcher. Drag the drawer heading down or press Back to close. Up to five dock pins are supported.
-7. Choose **Settings → Choose default home app** only when you want to use Drift every day. Return to your previous home app through Android Settings → Apps → Default apps → Home app. Select another system wallpaper separately to turn off the wallpaper service. Pause rotation before switching away.
+Install the signed APK over the previous Drift preview to retain existing settings. Open Drift from your current launcher to try it. To make it your default, use **Home studio → Settings → Choose default home app**. You can return to your old launcher in Android Settings → Apps → Default apps → Home app.
 
-## New in 0.2
+### Home
 
-- Drag up from the home screen or pull down at the top of the app list. Release velocity influences the destination. Touch the moving drawer to take control again.
-- In **All apps**, drag the right edge to jump between letters. The grid button switches between four and five columns. Select **Pinned** for your dock apps. App icons are prepared on a worker thread before the list is displayed. A large app collection may take a moment to appear at first launch.
-- Hold a dock icon and select **Folder → Edit folder**. The white line beneath a cover indicates that swiping up opens a folder. A tap still launches the cover app. Hold an unpinned app and select **Folder** to assign it to an existing pin.
-- Open **Home studio → Widgets → Add**. Approve Android’s binding prompt and complete any widget setup. Tap the stack counter to cycle and hold it for resize and removal. Widget sizes are shared across the stack. Wide, short widgets fit best.
-- Under **Clock**, try landscape depth on a mountain or skyline. Reopen **Clock** to adjust its vertical alignment. The setting is saved for that image. The algorithm follows one continuous contrast edge and limits digit overlap. Complex portraits and indoor scenes can give poor results.
-- The v0.2 preview retains the v0.1 application ID and development certificate. Install as an update to keep preferences.
+- Swipe up for apps. Reverse the drag to return. Double tap blank space to change wallpaper. Hold the workspace name to undo the last change.
+- Tap the sliders at the bottom right or hold open space to open **Home studio**. Hold Search to open the local scratchpad. It saves on dismissal. Copy is explicit.
+- Drag a dock icon sideways to reorder it. Hold one and select **Folder → Edit folder** to group apps under it. A short line marks a cover. Swipe up on it to open the folder. Tap to launch the original app.
+- Open **Widgets → Add** to choose a home widget and approve Android's binding prompt. Tap a stack counter to cycle. Hold the counter for resize and removal. All widgets share a height. Short, wide widgets fit best.
 
-## Privacy and scope
+### App drawer
 
-The system picker grants access to the photos and folder you choose. Drift stores URI references. Excluding a photo or stopping folder scans does not revoke old persisted grants. Clear app storage to reset the library, preferences and saved grants. Choose local files for reliable offline access.
+**A–Z** opens by default. A letter appears during scrolling and fades after the list settles. Drag the right edge to jump between sections. The grid button switches between four and five columns. Icons are prepared on a worker thread and reused while scrolling. Large installations can take a moment to load initially.
 
-**Settings → Search preferences** is opt-in. Launch counts in four six-hour periods break ties among text matches. You can pause learning or erase counts. There is no usage access, notification access, analytics SDK, subscription or cloud AI.
+**Pinned** holds favorites independently from the five-slot dock. At first it mirrors your existing dock. Hold an app and choose **Pin** for the drawer or **Dock** for Home. A full dock lets you choose which entry to replace.
 
-This is an early test build. Full subject masking, multiple named playlists, work profiles and profile automation are future work. One failed decode can show a fallback landscape until you skip the file. The app does not guarantee frame rate or exact background timing.
+**Categories** groups apps locally using labels, package names and Android metadata. Open a group to view its apps. Press Back or tap its heading to return. Hold an icon and choose **Change category** to correct the result or restore automatic classification. Search covers all groups.
+
+**Search** also handles arithmetic, common length, mass and time conversions, and actions. Try `(8+7)*3`, `5 ft in cm`, `15 min`, `wifi`, `bluetooth`, `scratchpad`, `wallpaper`, `alarm` or a workspace name. The timer action requests Android's clock app using SET_ALARM. Availability depends on your installed apps.
+
+### Wallpaper and clock
+
+1. Choose **Photos** to add images or **Folder** to follow one directory. They share the active queue. Your first pictures replace the sample landscapes.
+2. Tap the picture in Home studio to see the thumbnail grid. **Save** takes a named snapshot of the photo selection, watched folder, exclusions and current photo. **Playlists** restores a snapshot. Save changes before switching. Removing entries never deletes the original pictures.
+3. **Rotation** controls the interval and shuffle. Rotation is paused initially. Drift checks every 30 seconds while visible and on resume. Android may defer background checks. Only the selected directory's top level is scanned.
+4. Under **Clock**, try landscape depth for a skyline or **Select foreground subject** to seed a selection with a tap. The local color and edge algorithm works best with clear contrast. Use Paint and Erase to correct the mask. Apply, then reopen Clock to adjust its height. Mask boundaries are approximate. **Style** controls accent color and reduced motion.
+5. **Settings → Sync system colors** opens the Android wallpaper preview. Confirm only if you want to replace the system wallpaper on the selected screens. Android controls the final system palette. Choose another system wallpaper to stop syncing. Pause rotation separately.
+
+### Workspaces and privacy
+
+Tap the workspace name to switch between Everyday, Focus and Night. Each starts from your current setup. Dock, favorites, grid density, playlist, rotation, clock visibility, weight and atmosphere strength can then differ. The daily schedule applies on the next check. Manual switching pauses it. Workspaces are launcher layouts, not Android user profiles.
+
+Drift has no network permission. It stores references to selected images, local masks, settings and the scratchpad. A cloud file provider may fetch photos on your behalf. Removing a folder from rotation does not revoke persisted grants. Clear app storage to reset the library and grants. **Settings → Search preferences** enables optional local launch counts by time of day. Clear counts or pause learning there.
 
 ## Build and test
 
-Use JDK 17, Android SDK platform 35 and Gradle 8.9. Set ANDROID_HOME or open this directory in Android Studio. Run ./gradlew :app:assembleDebug :app:testDebugUnitTest. The supplied test APK was compiled directly with the Android SDK tools and signed with a local development key. A locally rebuilt APK signed with another key requires uninstalling this preview first. Keep your original photos. No signing key is included.
+Use JDK 17, SDK platform 35 and the Gradle 8.9 wrapper. Set ANDROID_HOME or open the project in Android Studio. Run `./gradlew :app:assembleDebug :app:testDebugUnitTest`. The preview APK was compiled directly with Android SDK tools and signed with a local development certificate. The signing key is not in this repository. An independently signed build needs a separate installation.
 
-The queue tests cover wrap, timing, single images and shuffle cycles. Robolectric tests cover startup, simulated folder changes, wallpaper switching, reversing a change, rendering, menu creation, swipe dispatch, skyline detection and cell recycling with 120 simulated apps. Test the real picker, OEM wallpaper preview, system palette, background scheduling and launcher switching on your phone before relying on it.
+JUnit and Robolectric tests exercise the drawer, simulated phone layouts, recycled icons, category corrections, workspace transitions, rotation, saved playlists, search commands and depth masks. Device-specific integration, real widget providers, frame pacing and Realme UI color behavior require physical testing.
 
-The public EvanSunde/NOSAtmosphereEffect project informed the wallpaper workflow. Drift implements its own rendering, playlist and Android wallpaper integration.
+The public EvanSunde/NOSAtmosphereEffect project informed the workflow. Drift uses its own renderer and playlist implementation.
