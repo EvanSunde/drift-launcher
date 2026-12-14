@@ -36,6 +36,48 @@ final class Composition {
         float x=.5f,y=.23f,width=.92f,left=.2f,right=.8f,tilt,energy,luma,splitWidth=.38f;
         int local;
     }
+    Fit expressive(Bitmap mask,Fit base){
+        Fit f=new Fit();f.shape=base.shape;f.x=base.x;f.y=base.y;f.width=base.width;
+        f.energy=base.energy;f.luma=base.luma;f.local=base.local;
+        f.left=base.left;f.right=base.right;f.splitWidth=base.splitWidth;f.tilt=base.tilt;
+        if(mask==null){
+            f.y=clamp(.27f+(base.y-.21f)*.55f,.22f,.38f);
+            f.width=.96f;return f;
+        }
+        // Only the upper silhouette competes with the digits. A wide coat or
+        // mountain base should not hide the open space on either side of the peak.
+        int[] pixels=new int[W*H];
+        Bitmap.createScaledBitmap(mask,W,H,true).getPixels(pixels,0,W,0,0,W,H);
+        int top=H,l=W,r=-1,leftSum=0,rightSum=0;
+        for(int y=5;y<44;y++){
+            int first=W,last=-1;
+            for(int x=0;x<W;x++)if(Color.alpha(pixels[y*W+x])>120){
+                first=Math.min(first,x);last=x;
+            }
+            if(last-first<1)continue;
+            if(top==H)top=y;
+            if(y-top>9)break;
+            l=Math.min(l,first);r=Math.max(r,last);
+            if(first<W/2)leftSum+=W/2-first;
+            if(last>=W/2)rightSum+=last-W/2;
+        }
+        if(top==H)return f;
+        float start=l/(float)W,end=(r+1)/(float)W;
+        if(start>.21f&&end<.79f&&start<.60f&&end>.40f){
+            f.shape=3;f.left=clamp(start*.52f,.14f,.29f);f.right=clamp(1-(1-end)*.52f,.71f,.86f);
+            f.splitWidth=clamp(Math.min(start,1-end)+.048f,.27f,.44f);
+            f.tilt=clamp((rightSum-leftSum)/320f,-.115f,.115f);
+            f.y=clamp((top+5)/84f,.18f,.43f);
+        }else if(start>.5f||end<.5f){
+            f.shape=2;f.x=start>.5f?start*.47f:end+(1-end)*.54f;
+            f.width=clamp(Math.max(start,1-end),.4f,.64f);
+            f.y=clamp((top+8)/84f,.23f,.42f);
+        }else{
+            f.shape=1;f.x=.5f;f.width=.97f;
+            f.y=clamp((top-1)/84f,.17f,.4f);
+        }
+        return f;
+    }
     Fit fit(Bitmap mask){
         Fit f=new Fit();
         int[] subject=new int[pixels.length];

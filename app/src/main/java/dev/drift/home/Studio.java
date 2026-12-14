@@ -27,6 +27,7 @@ final class Studio {
             title.setTextColor(h.accent);title.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             title.setPadding(h.dp(12),h.dp(12),0,h.dp(12));
             body.addView(title,-1,-2);
+            title.setOnTouchListener(new SheetPull(h,dialog,body));
             dialog.setContentView(scroll);
             Window w=dialog.getWindow();w.setGravity(Gravity.BOTTOM);
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -124,7 +125,7 @@ final class Studio {
     }
     void welcome(){
         Sheet s=new Sheet("Welcome to Drift");
-        s.note("Swipe up for apps. Hold an icon to pin it or add it to the dock. Double tap open space for a new wallpaper, or hold it to open Home studio.");
+        s.note("Swipe up for apps or right for widgets. Hold an icon to add it to the dock. Double tap open space for a new wallpaper, or hold it to open Home studio.");
         s.item("Explore home",()->{});
         s.item("Choose photos",()->pick(false));
         s.item("Watch a folder",()->pick(true));
@@ -181,6 +182,10 @@ final class Studio {
         s.toggle("cycle","Reduced motion",calm,()->{h.prefs.edit().putBoolean("calm",!calm).apply();gestures();});
         boolean glide=h.prefs.getBoolean("glide",true);
         s.toggle("gesture","Glide to open",glide,()->{h.prefs.edit().putBoolean("glide",!glide).apply();gestures();});
+        boolean left=h.prefs.getBoolean("leftRail",false);
+        s.toggle("stack","Left-hand alphabet",left,()->{
+            h.prefs.edit().putBoolean("leftRail",!left).apply();h.apps.rail();gestures();
+        });
         s.note("Double tap open space");
         int tap=h.prefs.getInt("tap",0);
         s.row();int i=0;
@@ -192,6 +197,7 @@ final class Studio {
         s.show();
     }
     void scratchpad(){
+        h.deck.signals.record("notes");
         Sheet s=new Sheet("Scratchpad");
         EditText input=new EditText(s.dialog.getContext());
         input.setHint("A thought, list or link…");
@@ -209,7 +215,7 @@ final class Studio {
             s.tile("reply","Replies",()->h.assist.analyze(input.getText().toString(),true));
         }
         s.tile("check","Done",()->{});
-        s.dialog.setOnDismissListener(d->h.prefs.edit().putString("note",input.getText().toString()).apply());
+        s.dialog.setOnDismissListener(d->{h.prefs.edit().putString("note",input.getText().toString()).apply();h.deck.refresh();if(h.shelf.built)h.shelf.build();});
         s.dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         s.show();input.requestFocus();input.setSelection(input.length());
     }
@@ -236,6 +242,15 @@ final class Studio {
                 h.prefs.edit().putBoolean("themed",!themed).apply();h.apps.recolor();
             });
         }
+        boolean appGlow=h.prefs.getBoolean("appGlow",false);
+        s.row();
+        for(int i=0;i<2;i++){
+            boolean fromApp=i==1;
+            s.tile(fromApp?"grid":"photos",fromApp?"App glow":"Wallpaper glow",()->{
+                h.prefs.edit().putBoolean("appGlow",fromApp).apply();h.apps.recolor();
+            });
+            if(appGlow==fromApp)s.actions.getChildAt(i).setBackground(h.pill(Glass.alpha(h.accent,57),18));
+        }
         boolean lens=h.prefs.getBoolean("lens",true);
         s.toggle("grid","Glass on original icons",lens,()->{
             h.prefs.edit().putBoolean("lens",!lens).apply();h.apps.recolor();
@@ -256,11 +271,24 @@ final class Studio {
     void learning(){
         Sheet s=new Sheet("Personal search");
         boolean enabled=h.prefs.getBoolean("learn",false);
-        s.note("Drift can count app launches from this home screen in four time periods and each workspace, and learn which apps you open in sequence. Suggestions appear on Home and in Search. Older suggestions fade over time. Counts stay on this device. Your dock and alphabetical list stay fixed.");
-        s.toggle("spark","Local learning",enabled,()->{h.prefs.edit().putBoolean("learn",!enabled).apply();h.deck.previous=null;h.deck.refresh();});
+        s.note("Learn from app launches, time, weekday, headphones, workspace, sequences and when you open Notes. Counts stay on this device.");
+        s.toggle("spark","Local learning",enabled,()->{
+            h.prefs.edit().putBoolean("learn",!enabled).apply();h.deck.previous=null;
+            h.deck.signals.start();h.deck.refresh();learning();
+        });
+        if(enabled){
+            s.note("Optional signals use a short sensor sample on Home or recent notifying apps. No raw samples or notification history are saved.");
+            for(String key:new String[]{"surroundings","alertRank"}){
+                boolean on=h.prefs.getBoolean(key,false),sensors=key.equals("surroundings");
+                s.toggle(sensors?"gesture":"stack",sensors?"Light and movement":"Recent notifications",on,()->{
+                    h.prefs.edit().putBoolean(key,!on).apply();h.deck.signals.start();h.deck.refresh();
+                    if(!sensors&&!on&&!Playback.allowed(h))Playback.settings(h);else learning();
+                });
+            }
+        }
         s.item("Clear all launch counts",()->{
             SharedPreferences.Editor edit=h.prefs.edit();
-            for(String key:h.prefs.getAll().keySet())if(key.startsWith("rank.")||key.startsWith("pair.")||key.startsWith("lastUsed.")||key.startsWith("routine."))edit.remove(key);
+            for(String key:h.prefs.getAll().keySet())if(key.startsWith("context.")||key.startsWith("rank.")||key.startsWith("pair.")||key.startsWith("lastUsed.")||key.startsWith("routine."))edit.remove(key);
             edit.apply();h.deck.previous=null;h.deck.refresh();h.say("Launch counts cleared");
         });
         s.show();

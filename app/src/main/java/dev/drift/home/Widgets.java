@@ -30,7 +30,7 @@ final class Widgets {
         selected=Math.min(h.prefs.getInt("widgetPage",0),Math.max(0,ids.size()-1));
     }
     void start(){
-        try{host.startListening();render();}
+        try{if(!ids.isEmpty()){host.startListening();if(slot.getChildCount()==0)render();}}
         catch(RuntimeException unavailable){slot.setVisibility(View.GONE);}
     }
     void stop(){
@@ -102,26 +102,41 @@ final class Widgets {
                 return;
             }
             h.prefs.edit().remove("pendingWidget").apply();
+            if(ids.isEmpty())host.startListening();
             ids.add(id);selected=ids.size()-1;save();
         }catch(RuntimeException e){cancel();h.say("Could not configure this widget");}
     }
-    void render(){
-        slot.removeAllViews();
-        slot.setVisibility(ids.isEmpty()?View.GONE:View.VISIBLE);
-        if(ids.isEmpty()){h.deck.refresh();return;}
-        int id=ids.get(selected);
-        int height=Math.max(64,Math.min(h.prefs.getInt("widgetHeight."+id,h.prefs.getInt("widgetHeight",132)),
+    final Map<Integer,View> mounted=new HashMap<>();
+    int height(int id){
+        return Math.max(64,Math.min(h.prefs.getInt("widgetHeight."+id,h.prefs.getInt("widgetHeight",132)),
                 h.getResources().getConfiguration().screenHeightDp-490));
+    }
+    View obtain(int id){
+        View cached=mounted.get(id);
+        if(cached!=null){
+            if(cached.getParent() instanceof ViewGroup)((ViewGroup)cached.getParent()).removeView(cached);
+            return cached;
+        }
         try{
             AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
             if(info==null)throw new IllegalStateException();
             AppWidgetHostView view=host.createView(h,id,info);
             int w=Math.max(100,h.getResources().getConfiguration().screenWidthDp-38);
+            int height=height(id);
             view.updateAppWidgetSize(null,w,height,w,height);
-            slot.addView(view,-1,h.dp(height));
-        }catch(RuntimeException e){slot.addView(h.label("Widget unavailable",14),-1,h.dp(50));}
+            mounted.put(id,view);return view;
+        }catch(RuntimeException e){return h.label("Widget unavailable",14);}
+    }
+    void render(){
+        mounted.keySet().retainAll(ids);
+        if(h.shelf!=null&&h.shelf.built){h.shelf.build();h.deck.refresh();return;}
+        slot.removeAllViews();
+        slot.setVisibility(ids.isEmpty()?View.GONE:View.VISIBLE);
+        if(ids.isEmpty()){h.deck.refresh();return;}
+        int id=ids.get(selected);
+        slot.addView(obtain(id),-1,h.dp(height(id)));
         TextView page=h.label(ids.size()>1?(selected+1)+" / "+ids.size()+"    ›":"Manage",12);
-        page.setBackground(h.pill(0x67000000,24));
+        page.setShadowLayer(h.dp(6),0,1,Color.BLACK);
         h.press(page,()->{
             if(ids.size()==1)edit();
             else{selected=(selected+1)%ids.size();save();}
@@ -183,7 +198,7 @@ final class Widgets {
         s.body.addView(bar,-1,h.dp(48));s.body.addView(value,-1,h.dp(26));
         s.row();s.tile("close","Cancel",()->{});
         s.tile("check","Apply",()->{
-            h.prefs.edit().putInt("widgetHeight."+id,bar.getProgress()+64).apply();selected=index;save();
+            mounted.remove(id);h.prefs.edit().putInt("widgetHeight."+id,bar.getProgress()+64).apply();selected=index;save();
         });s.show();
     }
 }

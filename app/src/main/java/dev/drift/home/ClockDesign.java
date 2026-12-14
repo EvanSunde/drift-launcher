@@ -17,6 +17,9 @@ final class ClockDesign {
     Bitmap sampled;
     Composition.Fit fit=new Composition.Fit();
     boolean adaptive;
+    int presence=1,previousPresence=-1;
+    float volume(){return presence==0?.67f:presence==2?1.29f:1;}
+    static final String[] moods={"Subtle","Balanced","Expressive"};
     Typeface adaptiveFont;
     final Typeface baseFont=Typeface.create("sans-serif",0);
     int weight;
@@ -37,25 +40,28 @@ final class ClockDesign {
     void read(Bitmap mask){
         shape=get("shape",0);size=preview>0?preview:get("size",100);face=get("face",h.prefs.getBoolean("bold",false)?1:0);
         tone=get("tone",0);align=get("align",1);
+        presence=h.prefs.getInt("clockPresence",1);
         adaptive=shape==0;
-        if(analyzed!=h.sky.shown||sampled!=mask){
-            analyzed=h.sky.shown;sampled=mask;
+        if(analyzed!=h.sky.shown||sampled!=mask||previousPresence!=presence){
+            previousPresence=presence;analyzed=h.sky.shown;sampled=mask;
             fit=analyzed==null?new Composition.Fit():analyzed.composition.fit(mask);
+            if(analyzed!=null&&presence==2)fit=analyzed.composition.expressive(mask,fit);
+            measuredTime=null;
         }
         if(adaptive){
-            shape=fit.shape;
+            shape=presence==0?1:fit.shape;
             if(get("align",-1)<0)align=fit.x<.36f?0:fit.x>.64f?2:1;
         }
-        weight=get("weight",Math.round(350+Math.min(1,fit.energy*2.1f)*350));
-        tracking=get("tracking",Math.round(-50+fit.energy*30))/1000f;
+        weight=get("weight",Math.round((presence==0?280:presence==2?630:390)+Math.min(1,fit.energy*2.1f)*210));
+        tracking=get("tracking",Math.round((presence==0?-22:presence==2?-63:-50)+fit.energy*30))/1000f;
         if(adaptiveFont==null||adaptiveFont.getWeight()!=weight)
             adaptiveFont=Typeface.create(baseFont,weight,false);
         int dateInk=fit.luma>.65f?h.ink:Color.WHITE;
-        h.date.setTextColor(dateInk);h.date.setShadowLayer(h.dp(4),0,1,dateInk==Color.WHITE?0x74000000:0x66ffffff);
+        ((DateLine)h.date).compose(presence,shape==3?1:align,dateInk);
         int screen=h.getResources().getConfiguration().screenHeightDp;
-        int cap=Math.min(screen<530?84:screen<660?148:242,
-            Math.max(58,screen-290-(h.deck.counter.getVisibility()==View.VISIBLE?38:0)-(h.deck.extra.getVisibility()==View.VISIBLE||h.player.slot.getVisibility()==View.VISIBLE?72:0)-(h.widgets.slot.getVisibility()==View.VISIBLE?h.widgets.slot.getHeight()/h.dp(1):0)));
-        int height=h.dp(Math.min(cap,Math.round((shape==2?211:139)*size/100f)));
+        int cap=Math.min(screen<530?84:screen<660?148:presence==2?310:242,
+            Math.max(58,screen-290-(h.deck.rail.getVisibility()==View.VISIBLE?56:0)-(h.deck.counter.getVisibility()==View.VISIBLE?38:0)-(h.deck.extra.getVisibility()==View.VISIBLE||h.player.slot.getVisibility()==View.VISIBLE?72:0)-(h.widgets.slot.getVisibility()==View.VISIBLE?h.widgets.slot.getHeight()/h.dp(1):0)));
+        int height=h.dp(Math.min(cap,Math.round((shape==2?211:shape==3?125:139)*size/100f*volume())));
         if(h.clock.getLayoutParams().height!=height){
             h.clock.getLayoutParams().height=height;h.clock.requestLayout();
         }
@@ -71,12 +77,13 @@ final class ClockDesign {
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTypeface(face==0?adaptiveFont:Typeface.create(fonts[face],0));
         paint.setLetterSpacing(face==3?-.07f:tracking);
-        float scale=size/100f;
+        float scale=size/100f*volume();
+        if(presence==2)paint.setTextScaleX(.84f);
         paint.setTextSize(100);
         float span=Math.max(1,shape==1?paint.measureText(time):Math.max(paint.measureText(hour),paint.measureText(minute)));
         float desired=h.dp(shape==2?118:shape==3?108:134)*scale;
         float available=shape==3?(adaptive?fit.splitWidth:.385f):.956f;
-        if(adaptive&&shape!=3)available=Math.min(.956f,fit.width*(shape==2?1.06f:1.015f)*Math.max(1,scale));
+        if(adaptive&&shape!=3&&presence!=0)available=Math.min(.956f,fit.width*(shape==2?1.06f:1.015f)*Math.max(1,scale));
         float textSize=Math.min(desired,Math.min((shape==2?.555f:1.1f)*height,available*w*100/span));
         paint.setTextSize(textSize);
         float x=shape==3?w/2:align==1?w/2:align==0?span*textSize/200+h.dp(4):w-span*textSize/200-h.dp(4);
@@ -98,6 +105,11 @@ final class ClockDesign {
         paint.setColor(color);
         if(tone==4||tone==0&&!lightBackground)paint.setShader(new LinearGradient(0,0,0,height,
             Color.WHITE,tone==4?accent:(int)mix.evaluate(.47f,Color.WHITE,accent),Shader.TileMode.CLAMP));
+        if(presence==2&&tone==0&&!lightBackground&&h.sky.shown!=null){
+            int alt=h.sky.shown.composition.secondary;
+            paint.setShader(new LinearGradient(0,0,w,height,new int[]{Glass.mix(alt,Color.WHITE,.54f),
+                0xfffefaff,Glass.mix(h.accent,Color.WHITE,.16f)},null,Shader.TileMode.CLAMP));
+        }
         paint.setShadowLayer(h.dp(5+Math.round(fit.energy*9)),0,h.dp(2),color==ink?0x55ffffff:0x77000000);
         if(face==4){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1,textSize*.016f));}
         // The mask and clock move together during the drag. Sample once per composition.
@@ -143,7 +155,10 @@ final class ClockDesign {
             t.setMaxLines(1);t.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             int n=i;
             h.press(t,()->{
-                set(key,n);select(row,n);t.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if(key.equals("presence")){
+                    h.prefs.edit().putInt("clockPresence",n).apply();h.placeTime();
+                }else set(key,n);
+                select(row,n);t.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             });
             row.addView(t,new LinearLayout.LayoutParams(0,h.dp(40),1));
         }
@@ -186,6 +201,7 @@ final class ClockDesign {
             v.setSelected(i==section);
         }
         if(section==0){
+            options(s,"presence",moods,presence);
             options(s,"shape",shapes,get("shape",0));
             options(s,"align",new String[]{"Left","Center","Right"},align);
             slider(s,"Size","size",size,45,160);

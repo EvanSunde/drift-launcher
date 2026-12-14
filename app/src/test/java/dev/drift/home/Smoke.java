@@ -106,8 +106,8 @@ public class Smoke {
     apps.query.setText("Bpp");
     assertEquals(5,apps.getCount());
     apps.query.setText("");
-    apps.pinned.performClick();
-    assertEquals(4,apps.getCount());
+    apps.jumpTab.performClick();
+    assertEquals(24,apps.pad.groups.size());
     apps.menu(apps.all.get(0),recycled);
     apps.edit(apps.all.get(0));
     h.widgets.edit();
@@ -180,10 +180,10 @@ public class Smoke {
     apps.index.scrolling=false;apps.index.hide.run();
     assertNull(apps.index.highlight);
     apps.index.onScrollStateChanged(apps.grid,0);
-    apps.favorite(apps.all.get(7));apps.favorite(apps.all.get(8));
-    apps.switchTab(2,-1);assertEquals(6,apps.getCount());
+    assertEquals(4,apps.pins().size());
+    apps.switchTab(2,-1);assertEquals(24,apps.pad.groups.size());
     apps.reorder(0,2);assertEquals(first,apps.pins().get(2));
-    assertEquals(6,apps.favorites().size());
+    assertFalse(apps.pins().contains(apps.all.get(8)));
     apps.startSearch();apps.query.setText("Music");
     assertEquals(6,apps.getCount());apps.endSearch();
     apps.switchTab(0,-1);h.position(0);
@@ -196,7 +196,7 @@ public class Smoke {
  }
  void capture(Home h,String name) throws Exception{
     int w=h.root.getWidth(),height=h.root.getHeight();
-    h.apps.panel.animate().cancel();h.apps.panel.setAlpha(1);h.apps.panel.setTranslationY(0);
+    h.apps.panel.animate().cancel();h.apps.panel.setAlpha(1);h.apps.panel.setTranslationY(0);h.apps.panel.setTranslationX(0);
     h.root.measure(android.view.View.MeasureSpec.makeMeasureSpec(w,1073741824),android.view.View.MeasureSpec.makeMeasureSpec(height,1073741824));
     h.root.layout(0,0,w,height);
     h.apps.updateIndicator(false);
@@ -316,7 +316,8 @@ public class Smoke {
     Apps.Themed drawable=(Apps.Themed)slot.getDrawable();
     Bitmap out=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);
     drawable.setBounds(0,0,64,64);drawable.draw(new Canvas(out));
-    assertEquals(h.ink,out.getPixel(32,32));assertEquals(h.accent,out.getPixel(16,32));
+    assertEquals(h.ink,out.getPixel(32,32));assertEquals(h.accent,drawable.glass.accent);assertTrue(Color.alpha(out.getPixel(16,32))>185);
+    assertTrue(Color.alpha(out.getPixel(2,32))<Color.alpha(out.getPixel(16,32)));
     entry.mono=Bitmap.createBitmap(64,64,Bitmap.Config.ALPHA_8);
     h.apps.bind(entry,slot);assertSame(drawable,slot.getDrawable());
     assertSame(entry.mono,drawable.mask);
@@ -405,6 +406,7 @@ public class Smoke {
     touch(grid,1,x+cell.getWidth()*2,y,175);
     Intent opened=Shadows.shadowOf(h).getNextStartedActivity();
     assertNotNull(opened);assertEquals("test.14",opened.getComponent().getPackageName());
+    assertEquals(1,h.progress,.001f);h.apps.resetAfterLaunch();assertEquals(0,h.progress,.001f);
  }
  @Test public void verticalDragNeverLaunches() throws Exception {
     Home h=fixture();h.position(1);capture(h,"scroll");
@@ -436,7 +438,7 @@ public class Smoke {
     Home h=fixture();assertTrue(h.deck.picks(false).isEmpty());
     Apps.Entry a=h.apps.all.get(9);
     h.prefs.edit().putBoolean("learn",true).putInt(h.apps.bucket(a),5).putLong("lastUsed."+a.key,System.currentTimeMillis()).apply();
-    h.deck.refresh();assertEquals("Apps",h.deck.page);assertSame(a,h.deck.picks(false).get(0).app);
+    h.deck.refresh();assertEquals("",h.deck.page);assertTrue(h.deck.rail.isShown());assertSame(a,h.deck.picks(false).get(0).app);
     h.prefs.edit().putBoolean("skip."+a.key,true).apply();assertTrue(h.deck.picks(false).isEmpty());
     h.deck.headset=true;h.deck.refresh();assertEquals("Headphones",h.deck.picks(false).get(0).reason);
     capture(h,"headphones");
@@ -460,7 +462,7 @@ public class Smoke {
     android.app.Dialog dialog=org.robolectric.shadows.ShadowDialog.getLatestDialog();
     android.view.View content=dialog.findViewById(android.R.id.content);
     content.measure(android.view.View.MeasureSpec.makeMeasureSpec(h.dp(360),1073741824),
-        android.view.View.MeasureSpec.makeMeasureSpec(h.dp(720),Integer.MIN_VALUE));
+        android.view.View.MeasureSpec.makeMeasureSpec(h.dp(h.finder.showing()?352:720),h.finder.showing()?1073741824:Integer.MIN_VALUE));
     int width=content.getMeasuredWidth(),height=content.getMeasuredHeight();
     content.layout(0,0,width,height);
     if(Boolean.getBoolean("drift.preview"))try(java.io.FileOutputStream file=new java.io.FileOutputStream(name+".png")){
@@ -501,6 +503,147 @@ public class Smoke {
     assertEquals("Widgets",h.deck.page);
     h.widgets.resize(1,"Calendar");
     h.design.editor(1);sheetShot(h,"type5");h.design.editor(2);sheetShot(h,"color5");
+ }
+ @Test public void homeSearchStaysOnHome() throws Exception {
+    Home h=fixture();
+    assertEquals(100,HomeSearch.score(HomeSearch.normalize("Café"),"cafe"));
+    assertTrue(HomeSearch.score("adobe acrobat","aa")>0);
+    assertTrue(HomeSearch.score("instagram","instg")>0);
+    ((android.view.View)h.search.getParent()).performClick();
+    assertTrue(h.finder.showing());assertEquals(0,h.progress,.001f);
+    sheetShot(h,"search6");h.finder.input.setText("bpp");
+    assertEquals("",h.apps.query.getText().toString());
+    assertNotNull(h.finder.enter);sheetShot(h,"results6");
+    h.finder.input.setText("52*7");assertTrue(h.finder.action.getText().toString().contains("364"));
+    h.finder.dismiss();assertEquals(0,h.progress,.001f);
+ }
+ @Test public void bottomDockPagesAndCloses() throws Exception {
+    Home h=fixture();h.position(1);capture(h,"all6");
+    int[] at=new int[2];h.apps.navigation.getLocationInWindow(at);
+    int x=at[0]+h.dp(155),y=at[1]+h.dp(24);
+    assertEquals(1,MotionRoot.section(0,-20,-2300,786));
+    assertEquals(0,MotionRoot.section(0,95,1300,786));
+    touch(h.root,0,x,y,0);touch(h.root,2,x-h.dp(44),y,40);
+    touch(h.root,1,x-h.dp(110),y,75);
+    assertEquals(2,h.apps.tab);
+    assertEquals(0,h.apps.panel.getTranslationX(),.001f);
+    capture(h,"jump6");
+    h.apps.pad.jump("E");assertEquals(0,h.apps.tab);
+    assertEquals("E",h.apps.index.highlight);
+    h.apps.grid.setSelection(45);capture(h,"down6");
+    touch(h.root,0,x,y,120);touch(h.root,2,x,y-h.dp(38),150);touch(h.root,1,x,y-h.dp(95),200);
+    assertNotNull(h.slide);h.slide.end();assertEquals(0,h.progress,.001f);
+ }
+ @Test public void reachableRailUsesAllLetters() throws Exception {
+    Home h=fixture();h.position(1);capture(h,"rail6");
+    Apps.Index rail=h.apps.index;
+    assertTrue(rail.getHeight()<h.apps.panel.getHeight()*.58f);
+    assertTrue(rail.getTop()>0);
+    assertEquals(0,rail.section(10));
+    assertEquals(19,rail.section(rail.getHeight()-2));
+    touch(rail,0,10,rail.getHeight()-2,0);assertEquals("T",rail.highlight);
+    touch(rail,2,10,6,150);assertEquals("A",rail.highlight);
+    touch(rail,1,10,6,220);assertFalse(rail.scrubbing);
+    h.prefs.edit().putBoolean("leftRail",true).apply();h.apps.rail();capture(h,"left6");assertEquals(0,rail.getLeft());
+ }
+ @Test public void clockPresenceAndGlassPalette() throws Exception {
+    Home h=fixture();h.position(0);
+    for(int i=0;i<3;i++){
+        h.prefs.edit().putInt("clockPresence",i).apply();h.placeTime();
+        capture(h,"clock6"+i);assertEquals(i,h.design.presence);
+        assertTrue(h.clock.getBottom()<=h.dock.getTop());
+    }
+    checkPalette(h);
+    h.design.editor();sheetShot(h,"clockdesign6");
+    h.studio.style();sheetShot(h,"style6");
+ }
+ void checkPalette(Home h){
+    Apps.Entry e=h.apps.all.get(0);e.hue=Color.CYAN;
+    android.widget.ImageView v=new android.widget.ImageView(h);
+    h.apps.bind(e,v);assertEquals(h.accent,e.glass.color);
+    h.prefs.edit().putBoolean("appGlow",true).apply();h.apps.bind(e,v);
+    assertEquals(Color.CYAN,e.glass.color);assertEquals(h.accent,e.glass.accent);
+ }
+ @Test public void cacheAndCrownComposition() throws Exception {
+    Home h=fixture();
+    Bitmap mask=Bitmap.createBitmap(192,336,Bitmap.Config.ARGB_8888);
+    Canvas canvas=new Canvas(mask);Paint p=new Paint();p.setColor(Color.BLACK);
+    canvas.drawCircle(96,98,34,p);canvas.drawRect(0,142,192,336,p);
+    Scene scene=h.sky.shown;assertSame(scene,Wall.latest);
+    DepthEngine.cache.put(DepthEngine.key(scene),mask);
+    h.prefs.edit().putBoolean("depth."+scene.id,true).putInt("clockPresence",2).apply();
+    h.updateChip();assertEquals(3,h.design.shape);
+    assertTrue(h.plane.profile[12]>h.plane.profile[1]);
+    capture(h,"crown6");h.position(.53f);capture(h,"contour6");DepthEngine.cache.evictAll();
+ }
+ @Test public void shelfAndFlicks() throws Exception {
+    Home h=fixture();capture(h,"before6");
+    assertTrue(MotionRoot.decide(1,.98f,-4,-4,200));
+    assertTrue(MotionRoot.decide(1,.9f,-.1f,-20,200));
+    assertFalse(MotionRoot.decide(1,.9f,-3,-20,200));
+    assertTrue(MotionRoot.decide(0,.1f,3,20,200));
+    int y=h.root.getHeight()/2;
+    touch(h.root,0,110,y,0);touch(h.root,2,230,y,44);touch(h.root,2,450,y,80);touch(h.root,1,550,y,110);
+    assertEquals(1,h.shelf.progress,.001f);capture(h,"shelf6");
+    h.onBackPressed();assertEquals(0,h.shelf.progress,.001f);
+    h.position(1);capture(h,"opened6");
+    int[] loc=new int[2];h.apps.navigation.getLocationInWindow(loc);
+    touch(h.root,0,loc[0]+100,loc[1]+38,400);
+    assertEquals(1,h.progress,.001f);
+    touch(h.root,1,loc[0]+100,loc[1]+38,490);assertEquals(1,h.progress,.001f);
+ }
+ @Test public void letterLanding() throws Exception {
+    Home h=fixture();h.position(1);capture(h,"land6");
+    h.apps.index.jump(12);capture(h,"landM6");
+    Glide grid=h.apps.grid;
+    android.view.View target=grid.getChildAt(36-grid.getFirstVisiblePosition());
+    assertNotNull(target);assertTrue(target.getTop()>grid.getHeight()*.35f);
+    h.apps.index.jump(19);capture(h,"landLast6");assertEquals(59,grid.getLastVisiblePosition());
+    h.apps.index.jump(0);capture(h,"landFirst6");assertEquals(0,grid.getFirstVisiblePosition());
+    h.apps.switchTab(2,-1);capture(h,"pad6");h.apps.pad.jump("M");capture(h,"padM6");
+    assertNotNull(grid.getChildAt(36-grid.getFirstVisiblePosition()));
+ }
+ @Test public void surroundingsAndSkip() throws Exception {
+    Home h=fixture();Signals signals=h.deck.signals;
+    h.prefs.edit().putBoolean("learn",true).putBoolean("surroundings",true).apply();
+    signals.motion="moving";signals.light="bright";
+    for(int i=4;i<18;i++){
+        Apps.Entry a=h.apps.all.get(i);
+        h.prefs.edit().putLong("lastUsed."+a.key,System.currentTimeMillis()).apply();
+        signals.record(a.key);signals.record(a.key);
+    }
+    signals.record("notes");signals.record("notes");assertTrue(signals.notes());
+    assertTrue(signals.buckets().contains("bright"));
+    assertEquals(14,h.deck.picks(false).size());
+    h.deck.refresh();capture(h,"predict6");
+    h.finder.show();sheetShot(h,"smartsearch6");h.finder.dismiss();
+    h.prefs.edit().putBoolean("learn",false).apply();
+    assertTrue(h.deck.picks(false).isEmpty());assertFalse(signals.notes());
+ }
+ @Test @Config(qualifiers="w320dp-h568dp-xhdpi") public void compactGestureSurfaces() throws Exception {
+    Home h=fixture();h.prefs.edit().putInt("clockPresence",2).apply();h.placeTime();capture(h,"tinyClock6");
+    h.position(1);h.apps.switchTab(2,-1);capture(h,"tinyJump6");
+    assertTrue(h.apps.pad.keys.getBottom()<=h.apps.pad.getHeight());
+    h.position(0);h.shelf.position(1);capture(h,"tinyShelf6");h.shelf.finish();
+    h.finder.show();sheetShot(h,"tinySearch6");
+    android.view.View grip=h.finder.sheet.getChildAt(0);
+    touch(grip,0,100,15,0);assertTrue(h.finder.showing());
+    touch(grip,2,100,18,90);assertTrue(h.finder.showing());
+    touch(grip,2,100,140,160);touch(grip,1,100,290,200);assertFalse(h.finder.showing());
+ }
+ @Test public void changingSceneAndUnlock() throws Exception {
+    Home h=fixture();Scene original=h.sky.shown;
+    h.prefs.edit().putBoolean("calm",false).apply();
+    Bitmap mask=Bitmap.createBitmap(160,280,Bitmap.Config.ARGB_8888);
+    new Canvas(mask).drawCircle(92,114,45,new Paint());
+    DepthEngine.cache.put(DepthEngine.key(original),mask);
+    h.prefs.edit().putBoolean("depth."+original.id,true).apply();
+    h.updateChip();idle();if(h.plane.fade!=null)h.plane.fade.end();
+    assertNotNull(h.plane.plate);h.sky.replace(new Scene(h,Library.art.get(1),393,850));
+    h.sky.fade.setCurrentFraction(.5f);assertNotNull(h.sky.outgoing);capture(h,"switch6");
+    h.sky.fade.end();assertNull(h.sky.old);assertNull(h.sky.outgoing);
+    h.screen.onReceive(h,new Intent(Intent.ACTION_SCREEN_OFF));assertTrue(h.waitingForUnlock);
+    h.wake=.7f;capture(h,"wake6");h.wake=0;DepthEngine.cache.evictAll();
  }
  void idle() throws Exception {
     Library.io.submit(()->{}).get();

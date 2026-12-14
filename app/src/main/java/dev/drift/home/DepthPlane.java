@@ -8,6 +8,21 @@ final class DepthPlane {
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     final RectF dest=new RectF();
     Bitmap mask,plate;
+    final float[] profile=new float[25];
+    void sample(Scene scene,Bitmap mask){
+        for(int i=0;i<25;i++){
+            if(mask==null){
+                float[] line=scene.ridge.line;
+                profile[i]=Math.max(.05f,Math.min(1,(.59f-line[(line.length-1)*i/24])*3.3f));
+            }else{
+                int x=(mask.getWidth()-1)*i/24,steps=0;
+                while(steps<40&&Color.alpha(mask.getPixel(x,(mask.getHeight()-1)*steps/40))<128)steps++;
+                profile[i]=1-steps/40f;
+            }
+        }
+        for(int j=0;j<2;j++)for(int i=1;i<24;i++)
+            profile[i]=.25f*(profile[i-1]+profile[i+1])+.5f*profile[i];
+    }
     Scene source;
     int generation;
     float reveal;
@@ -28,7 +43,7 @@ final class DepthPlane {
     }
     void bind(Scene scene,Bitmap shape){
         if(source==scene&&mask==shape)return;
-        source=scene;mask=shape;plate=null;
+        source=scene;mask=shape;plate=null;sample(scene,shape);
         if(fade!=null)fade.cancel();
         int request=++generation;
         reveal=shape==null?1:0;
@@ -50,10 +65,11 @@ final class DepthPlane {
         int w=c.getWidth(),height=c.getHeight();
         float t=openness*openness*(3-2*openness);
         float motion=h.prefs.getBoolean("calm",false)?0:t;
-        float scale=1+.033f*motion;
-        float dy=-motion*height*.026f;
+        float enter=h.prefs.getBoolean("calm",false)?0:Math.max(h.wake,Math.max(1-crossfade,1-reveal));
+        float scale=1+.033f*motion+.028f*enter;
+        float dy=(-motion*.026f+enter*.011f)*height;
         dest.set(w*(1-scale)/2,height*(1-scale)/2+dy,w*(1+scale)/2,height*(1+scale)/2+dy);
-        paint.setAlpha(Math.round(255*reveal*crossfade*Math.min(1,softness+openness*2.25f)*(1-t*.34f)));
+        paint.setAlpha(Math.round(255*reveal*crossfade*Math.min(1,softness+openness*2.25f+enter*3)*(1-t*.34f)));
         c.drawBitmap(plate,null,dest,paint);
     }
 }

@@ -19,7 +19,7 @@ final class Apps extends BaseAdapter {
     final Glide grid;
     final List<Entry> visible=new ArrayList<>(),all=new ArrayList<>();
     static final ExecutorService worker=Executors.newSingleThreadExecutor();
-    final TextView title, count, pinned, alpha, grouped, empty;
+    final TextView title, count, jumpTab, alpha, grouped, empty;
     final Categories categories;
     final FrameLayout panel;
     final View layoutButton;
@@ -31,11 +31,13 @@ final class Apps extends BaseAdapter {
     final View clear;
     final TextView command;
     final LinearLayout suggestions;
-    boolean pinsOnly;
+    final JumpPad pad;
     static final class Entry {
         String title,key;
         ComponentName component;
         Bitmap icon,mono;
+        IconGlass glass;
+        int hue;
         int category=15;
     }
     Apps(Home home){
@@ -63,16 +65,16 @@ final class Apps extends BaseAdapter {
         h.drawer.addView(top,-1,h.dp(62));
         tabs=h.stack(true);
         tab=0;
-        pinsOnly=tab==2;
+
         navigation=new FrameLayout(h);
         navigation.setBackground(h.pill(0x1affffff,32));
         indicator=new View(h);
         indicator.setBackground(h.pill(h.accent,26));
         navigation.addView(indicator,new FrameLayout.LayoutParams(1,h.dp(48),Gravity.CENTER_VERTICAL));
         tabs.setPadding(h.dp(5),0,h.dp(5),0);
-        alpha=h.label("A–Z",14);grouped=h.label("Categories",14);pinned=h.label("Pinned",14);
-        for(TextView t:new TextView[]{alpha,pinned,grouped}){
-            int mode=t==alpha?0:t==pinned?2:1;
+        alpha=h.label("A–Z",14);grouped=h.label("Categories",14);jumpTab=h.label("Jump",14);
+        for(TextView t:new TextView[]{alpha,jumpTab,grouped}){
+            int mode=t==alpha?0:t==jumpTab?2:1;
             t.setPadding(0,0,0,0);
             t.setMaxLines(1);t.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             h.press(t,()->{if(mode!=tab)t.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);switchTab(mode,-1);});
@@ -101,7 +103,8 @@ final class Apps extends BaseAdapter {
         panel.addView(grid,gp);
         empty=h.label("Preparing apps…",16);panel.addView(empty,-1,-1);
         empty.setVisibility(View.VISIBLE);
-        index=new Index();panel.addView(index,new FrameLayout.LayoutParams(h.dp(18),-1,Gravity.RIGHT));
+        index=new Index();panel.addView(index);rail();
+        pad=new JumpPad(this);pad.setVisibility(View.GONE);panel.addView(pad,-1,-1);
         h.drawer.addView(panel,new LinearLayout.LayoutParams(-1,0,1));
         grid.setOnScrollListener(index);
         bar=h.stack(true);
@@ -128,8 +131,15 @@ final class Apps extends BaseAdapter {
         navigation.addView(bar,-1,-1);bar.setVisibility(View.GONE);
         h.drawer.addView(navigation,-1,h.dp(58));
     }
+    void rail(){
+        int height=Math.min(292,Math.max(182,h.getResources().getConfiguration().screenHeightDp/3));
+        FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(h.dp(26),h.dp(height),Gravity.BOTTOM|
+            (h.prefs.getBoolean("leftRail",false)?Gravity.LEFT:Gravity.RIGHT));
+        params.bottomMargin=h.dp(18);index.setLayoutParams(params);
+    }
+    static int order(int mode){return mode==0?0:mode==2?1:2;}
     void updateIndicator(boolean animate){
-        TextView t=tab==0?alpha:tab==1?grouped:pinned;
+        TextView t=tab==0?alpha:tab==1?grouped:jumpTab;
         if(t.getWidth()==0)return;
         if(indicator.getLayoutParams().width!=t.getWidth()){
             indicator.getLayoutParams().width=t.getWidth();indicator.requestLayout();
@@ -153,16 +163,21 @@ final class Apps extends BaseAdapter {
         bar.setVisibility(View.GONE);tabs.setVisibility(View.VISIBLE);indicator.setVisibility(View.VISIBLE);filter();
     }
     GridView currentGrid(){return categories.view.getVisibility()==View.VISIBLE?categories.view:grid;}
-    void switchTab(int t,int selected){
-        tab=t;group=selected;pinsOnly=t==2;
+    void switchTab(int t,int selected){switchTab(t,selected,0);}
+    void switchTab(int t,int selected,float velocity){
+        int direction=Integer.signum(order(t)-order(tab));
+        tab=t;group=selected;
         updateIndicator(!h.prefs.getBoolean("calm",false));
         if(bar.getVisibility()==View.VISIBLE)endSearch();else filter();
         if(selected>=0||tab!=1)gridTop();
-        h.getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(query.getWindowToken(),0);
-        query.clearFocus();
-        if(!h.prefs.getBoolean("calm",false)){
-            panel.setAlpha(.64f);panel.setTranslationY(h.dp(7));
-            panel.animate().alpha(1).translationY(0).setDuration(165).start();
+        panel.animate().cancel();
+        if(h.prefs.getBoolean("calm",false)||h.progress==0){
+            panel.setAlpha(1);panel.setTranslationX(0);
+        }else{
+            panel.setAlpha(.68f);panel.setTranslationX(direction*h.dp(52));
+            float speed=Math.min(12,Math.abs(velocity)/Math.max(1,h.dp(110)));
+            panel.animate().alpha(1).translationX(0).setDuration(350)
+                .setInterpolator(time->time==1?1:MotionRoot.spring(0,1,speed,time*.35f)).start();
         }
     }
     boolean back(){
@@ -171,7 +186,7 @@ final class Apps extends BaseAdapter {
         return false;
     }
     void queryClear(){query.setText("");}
-    void gridTop(){grid.setSelection(0);}
+    void gridTop(){grid.landing=-1;grid.setSelection(0);}
     int gridColumns(){return h.prefs.getInt("columns",4);}
     void density(){
         int n=gridColumns();
@@ -228,13 +243,14 @@ final class Apps extends BaseAdapter {
                     d.setBounds(0,0,side,side);d.draw(c);
                 }
                 a.category=Categories.infer(a.title,r.activityInfo.packageName,r.activityInfo.applicationInfo.category);
+                a.hue=Glass.sample(a.icon,0);
                 a.icon.prepareToDraw();found.add(a);
             }
             found.sort((a,b)->a.title.compareToIgnoreCase(b.title));
             loaded=id;
             h.main.post(()->{
                 if(h.isDestroyed())return;
-                all.clear();all.addAll(found);categories.rebuild();filter();dock();h.deck.fingerprint="";h.deck.refresh();
+                all.clear();all.addAll(found);categories.rebuild();filter();dock();h.deck.railKey="";h.deck.fingerprint="";h.deck.refresh();h.finder.render();
             });
         });
     }
@@ -244,18 +260,9 @@ final class Apps extends BaseAdapter {
     void suggestions(boolean show){
         suggestions.removeAllViews();suggestions.setVisibility(View.GONE);
         if(!show)return;
-        List<Entry> picks=new ArrayList<>();
-        for(ContextDeck.Pick p:h.deck.picks(true))picks.add(p.app);
+        List<ContextDeck.Pick> picks=h.deck.picks(false);
         if(picks.isEmpty())return;
-        suggestions.setBackground(h.pill(0x16ffffff,20));
-        TextView prompt=h.label("For you",13);prompt.setTextColor(h.accent);
-        h.press(prompt,()->h.studio.learning());suggestions.addView(prompt,h.dp(76),-1);
-        int limit=h.getResources().getConfiguration().screenWidthDp<360?3:4;
-        for(Entry a:picks.subList(0,Math.min(picks.size(),limit))){
-            ImageView icon=new ImageView(h);icon.setContentDescription(a.title);bind(a,icon);
-            h.press(icon,()->launch(a));h.hold(icon,()->menu(a,icon));
-            suggestions.addView(icon,new LinearLayout.LayoutParams(0,h.dp(40),1));
-        }
+        suggestions.addView(new FlowStrip(h,picks,false),-1,-1);
         suggestions.setVisibility(View.VISIBLE);
     }
     void filter(){
@@ -263,16 +270,18 @@ final class Apps extends BaseAdapter {
         visible.clear();
         boolean searching=!term.isEmpty();
         boolean open=bar.getVisibility()==View.VISIBLE;
+        boolean jump=tab==2&&!open&&!searching;
         boolean cards=tab==1 && group<0 && !open && !searching;
         boolean action=Commands.show(h,command,term)||h.assist.search(command,term);
         suggestions(open&&!searching);
-        List<Entry> source=searching||open?all:pinsOnly?favorites():group>=0?categories.members.get(group):all;
+        List<Entry> source=searching||open?all:group>=0?categories.members.get(group):all;
         for(Entry a:source)if(a.title.toLowerCase(Locale.ROOT).contains(term)
             ||Categories.names[categories.assigned(a)].toLowerCase(Locale.ROOT).startsWith(term)) visible.add(a);
         categories.view.setVisibility(cards?View.VISIBLE:View.GONE);
-        grid.setVisibility(cards?View.GONE:View.VISIBLE);
-        layoutButton.setVisibility(cards?View.GONE:View.VISIBLE);
-        title.setText(searching?"Results":open?"Search":cards?"Categories":group>=0?"‹  "+Categories.names[group]:pinsOnly?"Pinned apps":"All apps");
+        pad.setVisibility(jump?View.VISIBLE:View.GONE);if(jump)pad.rebuild();
+        grid.setVisibility(cards||jump?View.GONE:View.VISIBLE);
+        layoutButton.setVisibility(cards||jump?View.GONE:View.VISIBLE);
+        title.setText(searching?"Results":open?"Search":cards?"Categories":group>=0?"‹  "+Categories.names[group]:jump?"Jump to letter":"All apps");
         if(!term.isEmpty() && h.prefs.getBoolean("learn",false)){
             Map<Entry,Integer> weights=new HashMap<>();
             for(Entry a:visible)weights.put(a,h.prefs.getInt(bucket(a),0));
@@ -282,25 +291,40 @@ final class Apps extends BaseAdapter {
         count.setText(String.valueOf(visible.size()));
 
         int i=0;
-        for(TextView t:new TextView[]{alpha,grouped,pinned}){
+        for(TextView t:new TextView[]{alpha,grouped,jumpTab}){
             boolean active=i++==tab&&!searching;
             t.setTextColor(active?h.ink:0xddffffff);t.setSelected(active);
         }
-        empty.setText(pinsOnly&&term.isEmpty()?"Hold an app to pin it":"No matching apps");
+        empty.setText("No matching apps");
         empty.setVisibility(visible.isEmpty()&&!action?View.VISIBLE:View.GONE);
         index.rebuild();
         if(searching)gridTop();
         notifyDataSetChanged();
     }
+    boolean returnHome;
     void launch(Entry a){
+        try{
+            h.startActivity(Intent.makeMainActivity(a.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+        }catch(RuntimeException e){h.say("App unavailable");return;}
+        returnHome=h.shelf.progress>0||h.progress>0;
         if(h.prefs.getBoolean("learn",false)){
             String key=bucket(a);
             h.deck.learnNext(a);
             String routine="routine."+h.prefs.getInt("mode",0)+"."+a.key;
             h.prefs.edit().putInt(routine,h.prefs.getInt(routine,0)+1).putInt(key,h.prefs.getInt(key,0)+1).putLong("lastUsed."+a.key,System.currentTimeMillis()).apply();
         }
-        h.open(Intent.makeMainActivity(a.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
-        h.settle(false,false);
+    }
+    // Wait until Android finishes the launch transition. Never collapse under a finger or a starting window.
+    void resetAfterLaunch(){
+        if(!returnHome)return;
+        returnHome=false;
+        if(h.shelf.progress>0)h.shelf.finish();
+        if(h.progress>0){
+            if(h.slide!=null)h.slide.cancel();
+            h.position(0);
+            if(bar.getVisibility()==View.VISIBLE)endSearch();
+            if(tab!=0)switchTab(0,-1);
+        }
     }
     List<Entry> pins(){
         List<Entry> result=new ArrayList<>();
@@ -316,25 +340,8 @@ final class Apps extends BaseAdapter {
     void save(List<Entry> list){
         List<String> keys=new ArrayList<>();
         for(Entry a:list)keys.add(a.key);
-        android.content.SharedPreferences.Editor edit=h.prefs.edit();
-        if(!h.prefs.contains("favorites"))edit.putString("favorites",h.prefs.getString("pins",TextUtils.join("|",keys)));
-        edit.putString("pins",TextUtils.join("|",keys)).apply();
-    }
-    List<Entry> favorites(){
-        String stored=h.prefs.getString("favorites",null);
-        if(stored==null)return pins();
-        List<Entry> list=new ArrayList<>();
-        for(String key:stored.split("\\|"))for(Entry e:all)if(key.equals(e.key))list.add(e);
-        return list;
-    }
-    void favorite(Entry entry){
-        List<Entry> list=favorites();
-        if(!list.remove(entry))list.add(0,entry);
-        List<String> keys=new ArrayList<>();
-        for(Entry e:list)keys.add(e.key);
-        h.prefs.edit().putString("favorites",TextUtils.join("|",keys)).apply();
-        filter();
-        h.say(list.contains(entry)?"Added to Pinned":"Removed from Pinned");
+        h.prefs.edit().putString("pins",TextUtils.join("|",keys)).apply();
+        h.deck.refresh();
     }
     void chooseDock(){h.folders.choose(null);}
     void replacePin(Entry next){
@@ -360,7 +367,6 @@ final class Apps extends BaseAdapter {
     }
     void menu(Entry a,View anchor){
         List<Entry> list=pins();boolean pinned=list.contains(a);
-        boolean starred=favorites().contains(a);
         Studio.Sheet s=h.studio.new Sheet(a.title);
         s.compact(Glass.sample(a.icon,h.accent));
         ImageView logo=new ImageView(h);bind(a,logo);
@@ -415,7 +421,6 @@ final class Apps extends BaseAdapter {
             }
         }catch(RuntimeException ignored){}
         s.row();
-        s.tile("pin",starred?"Unpin":"Pin",()->favorite(a));
         s.tile(pinned?"remove":"home",pinned?"Undock":"Dock",()->{
             if(pinned)list.remove(a);
             else if(list.size()>=5){replacePin(a);return;}
@@ -462,7 +467,7 @@ final class Apps extends BaseAdapter {
         h.dock.removeAllViews();
         for(Entry a:pins()){
             ImageView icon=new ImageView(h);
-            icon.setPadding(h.dp(4),h.dp(4),h.dp(4),h.dp(4));
+            icon.setPadding(0,0,0,0);
             icon.setContentDescription(a.title);bind(a,icon);
             h.press(icon,()->launch(a));h.hold(icon,()->menu(a,icon));
             FrameLayout cell=new FrameLayout(h);cell.setTag(a.icon);
@@ -483,68 +488,49 @@ final class Apps extends BaseAdapter {
     void recolor(){
         notifyDataSetChanged();categories.notifyDataSetChanged();
         if(!all.isEmpty())dock();
-        h.deck.fingerprint="";h.deck.refresh();
+        h.deck.railKey="";h.deck.fingerprint="";h.deck.refresh();
     }
     // Keep a single drawable per recycled slot and reuse the worker's alpha stencil.
     static final class Themed extends Drawable {
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-        final RectF art=new RectF();
-        final Paint shine=new Paint(Paint.ANTI_ALIAS_FLAG);
-        protected void onBoundsChange(Rect bounds){
-            if(bounds.isEmpty())return;
-            shine.setShader(new LinearGradient(0,0,0,bounds.height(),0x75ffffff,0x15000000,Shader.TileMode.CLAMP));
-        }
         Bitmap mask;
-        int accent,ink;
-        void bind(Bitmap next,int background,int foreground){
-            if(next==mask&&accent==background&&ink==foreground)return;
-            mask=next;accent=background;ink=foreground;invalidateSelf();
+        IconGlass glass;
+        int ink;
+        void bind(Bitmap next,IconGlass surface,int foreground){
+            if(next==mask&&surface==glass&&ink==foreground)return;
+            mask=next;glass=surface;ink=foreground;invalidateSelf();
         }
         public void draw(Canvas c){
-            Rect b=getBounds();float r=Math.min(b.width(),b.height())*.5f;
-            paint.setColor(accent);c.drawCircle(b.exactCenterX(),b.exactCenterY(),r,paint);
-            art.set(b.exactCenterX()-r,b.exactCenterY()-r,b.exactCenterX()+r,b.exactCenterY()+r);
-            shine.setStyle(Paint.Style.STROKE);shine.setStrokeWidth(Math.max(1,r*.05f));
-            c.drawCircle(b.exactCenterX(),b.exactCenterY(),r*.97f,shine);
-            paint.setColor(ink);c.drawBitmap(mask,null,art,paint);
+            glass.size(getBounds());glass.draw(c);
+            paint.setColor(ink);c.drawBitmap(mask,null,glass.inner,paint);
         }
         public void setAlpha(int alpha){}
         public void setColorFilter(ColorFilter filter){paint.setColorFilter(filter);}
         public int getOpacity(){return PixelFormat.TRANSLUCENT;}
     }
-    // Keep a colored rim for legacy artwork, preserving the bitmap's intrinsic aspect ratio.
     static final class Lens extends BitmapDrawable {
-        final Paint rim=new Paint(Paint.ANTI_ALIAS_FLAG);
-        final int accent;
-        final RectF frame=new RectF();
-        Lens(Home h,Bitmap icon){
-            super(h.getResources(),icon);accent=h.accent;
-        }
-        protected void onBoundsChange(Rect b){
-            super.onBoundsChange(b);
-            if(b.isEmpty())return;
-            frame.set(b);frame.inset(.7f,.7f);
-            rim.setShader(new LinearGradient(0,0,b.width()*.4f,b.height(),
-                new int[]{Glass.alpha(accent,148),Glass.alpha(accent,48),0x12ffffff},null,Shader.TileMode.CLAMP));
+        final IconGlass glass;
+        Lens(Home h,Bitmap icon,IconGlass material){
+            super(h.getResources(),icon);glass=material;
         }
         public void draw(Canvas c){
-            float r=frame.width()*.33f;
-            rim.setStyle(Paint.Style.FILL);rim.setAlpha(107);
-            c.drawRoundRect(frame,r,r,rim);
-            rim.setStyle(Paint.Style.STROKE);rim.setStrokeWidth(Math.max(1,frame.width()*.016f));rim.setAlpha(242);
-            c.drawRoundRect(frame,r,r,rim);
-            c.save();c.scale(.86f,.86f,frame.centerX(),frame.centerY());super.draw(c);c.restore();
+            glass.size(getBounds());glass.draw(c);
+            c.save();c.scale(.715f,.715f,glass.inner.centerX(),glass.inner.centerY());super.draw(c);c.restore();
         }
     }
     void bind(Entry a,ImageView v){
-        if(a.mono!=null&&h.prefs.getBoolean("themed",true)){
+        boolean themed=a.mono!=null&&h.prefs.getBoolean("themed",true);
+        int palette=h.sky.shown==null?h.accent:h.sky.shown.accent;
+        int glow=h.prefs.getBoolean("appGlow",false)&&a.hue!=0?a.hue:palette;
+        if(a.glass==null||a.glass.color!=glow||a.glass.accent!=palette||a.glass.themed!=themed)
+            a.glass=new IconGlass(glow,palette,themed);
+        if(themed){
             Themed badge=v.getTag() instanceof Themed?(Themed)v.getTag():new Themed();
-            badge.bind(a.mono,h.accent,h.ink);
-            badge.shine.setAlpha(h.sky.shown==null?0:255);
+            badge.bind(a.mono,a.glass,h.ink);
             if(v.getDrawable()!=badge){v.setImageDrawable(badge);v.setTag(badge);}
         }else if(a.icon!=null&&h.prefs.getBoolean("lens",true)){
-            if(v.getTag()!=a.icon||!(v.getDrawable() instanceof Lens)||((Lens)v.getDrawable()).accent!=h.accent){
-                v.setImageDrawable(new Lens(h,a.icon));v.setTag(a.icon);
+            if(v.getTag()!=a.icon||!(v.getDrawable() instanceof Lens)||((Lens)v.getDrawable()).glass!=a.glass){
+                v.setImageDrawable(new Lens(h,a.icon,a.glass));v.setTag(a.icon);
             }
         }else if(v.getTag()!=a.icon||v.getDrawable() instanceof Lens){
             v.setImageBitmap(a.icon);v.setTag(a.icon);
@@ -582,7 +568,7 @@ final class Apps extends BaseAdapter {
             return Character.isLetter(ch)?new String(Character.toChars(Character.toUpperCase(ch))):"#";
         }
         void rebuild(){
-            starts.clear();letters.clear();
+            stopScrub();starts.clear();letters.clear();
             if(query.length()==0 && bar.getVisibility()!=View.VISIBLE && tab==0)for(int i=0;i<visible.size();i++){
                 String key=letter(visible.get(i));
                 if(letters.isEmpty()||!letters.get(letters.size()-1).equals(key)){letters.add(key);starts.add(i);}
@@ -613,31 +599,73 @@ final class Apps extends BaseAdapter {
             show(idx<0?-idx-2:idx,(first+partial*gridColumns())/Math.max(1f,total-count+gridColumns()));
         }
 
+        final OverScroller inertia=new OverScroller(h);
+        VelocityTracker velocity;
+        float down;
+        float range(){return Math.max(1,getHeight()-h.dp(24));}
+        int section(float y){
+            float t=Math.max(0,Math.min(1,(y-h.dp(12))/range()));
+            return Math.round(t*Math.max(0,letters.size()-1));
+        }
+        void jump(int i){jump(i,false);}
+        void jump(int i,boolean fromPad){
+            if(i<0||i>=starts.size())return;
+            int row=starts.get(i)/gridColumns()*gridColumns();
+            int height=grid.getHeight()>0?grid.getHeight():panel.getHeight();
+            // GridView ignores AbsListView's pixel offset on some releases. Anchor a complete
+            // row above the requested one so the matching icons end up near the thumb.
+            int pitch=h.dp(gridColumns()==4?94:80);
+            int above=Math.max(0,Math.round((height*.62f-grid.getPaddingTop()-pitch*.5f)/pitch));
+            int first=Math.max(0,row-above*gridColumns());
+            if(fromPad){grid.landing=first;grid.requestLayout();}
+            else grid.setSelection(first);
+            if(i!=active)performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            show(i,0);
+        }
+        final Runnable coast=new Runnable(){
+            public void run(){
+                if(getVisibility()!=VISIBLE||letters.isEmpty()||!scrubbing)return;
+                if(inertia.computeScrollOffset()){
+                    int i=section(inertia.getCurrY());if(i!=active)jump(i);
+                    postOnAnimation(this);
+                }else stopScrub();
+            }
+        };
+        void stopScrub(){
+            removeCallbacks(coast);inertia.forceFinished(true);
+            if(velocity!=null){velocity.recycle();velocity=null;}
+            scrubbing=aiming=scrolling=false;removeCallbacks(hide);postDelayed(hide,350);
+        }
         public boolean onTouchEvent(MotionEvent e){
             if(letters.isEmpty())return false;
-            if(e.getActionMasked()==MotionEvent.ACTION_DOWN)aiming=false;
-            if(e.getX()<-h.dp(12)&&e.getActionMasked()==MotionEvent.ACTION_MOVE)aiming=true;
+            int a=e.getActionMasked();
+            if(a==MotionEvent.ACTION_DOWN){
+                stopScrub();removeCallbacks(hide);velocity=VelocityTracker.obtain();
+                down=e.getY();scrubbing=true;active=-1;
+                getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            if(velocity!=null)velocity.addMovement(e);
+            if(a==MotionEvent.ACTION_CANCEL||e.getPointerCount()>1){
+                if(aiming)grid.finish(false);stopScrub();return true;
+            }
+            if(!scrubbing)return true;
+            boolean left=h.prefs.getBoolean("leftRail",false);
+            if(a==MotionEvent.ACTION_MOVE&&(left?e.getX()>getWidth()+h.dp(30):e.getX()<-h.dp(30)))aiming=true;
             if(aiming){
-                grid.aim(getLeft()+e.getX()-grid.getLeft(),e.getY());
-                if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL){
-                    aiming=scrubbing=scrolling=false;
-                    grid.finish(e.getActionMasked()==MotionEvent.ACTION_UP);
-                }
+                grid.aim(getLeft()+e.getX()-grid.getLeft(),getTop()+e.getY()-grid.getTop());
+                if(a==MotionEvent.ACTION_UP){stopScrub();grid.finish(true);}
                 return true;
             }
-            if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_UP){
-                scrubbing=false;scrolling=false;
-
-                postDelayed(hide,350);return true;
+            int i=section(e.getY());if(i!=active)jump(i);
+            if(a==MotionEvent.ACTION_UP){
+                velocity.computeCurrentVelocity(1000,h.dp(2200));int v=(int)velocity.getYVelocity();
+                if(Math.abs(v)>h.dp(480)&&Math.abs(e.getY()-down)>h.dp(16)&&!h.prefs.getBoolean("calm",false)){
+                    velocity.recycle();velocity=null;
+                    inertia.fling(0,(int)e.getY(),0,(int)(v*.48f),0,0,0,getHeight());
+                    postOnAnimation(coast);
+                }else stopScrub();
             }
-            float t=Math.max(0,Math.min(1,e.getY()/Math.max(1,getHeight())));
-            int i=Math.min(letters.size()-1,(int)(letters.size()*t));
-            if(!scrubbing||i!=active){
-
-                scrubbing=true;
-                grid.setSelection(starts.get(i));performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            }
-            show(i,t);return true;
+            return true;
         }
     }
     public int getCount(){return visible.size();}
@@ -661,7 +689,7 @@ final class Apps extends BaseAdapter {
         if(box==null || !Integer.valueOf(gridColumns()).equals(box.getTag())){
             box=h.stack(false);box.setTag(gridColumns());
             box.setStateListAnimator(pressAnimator());
-            int size=h.dp(gridColumns()==4?46:39);
+            int size=h.dp(gridColumns()==4?54:47);
             box.setLayoutParams(new AbsListView.LayoutParams(-1,h.dp(gridColumns()==4?88:78)));
             box.addView(new ImageView(h),size,size);
             TextView title=h.label("",12);title.setPadding(h.dp(2),0,h.dp(2),0);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);

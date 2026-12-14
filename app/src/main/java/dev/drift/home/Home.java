@@ -31,12 +31,14 @@ public final class Home extends Activity {
     Backdrop sky;
     Apps apps;
     Widgets widgets;
+    WidgetShelf shelf;
     Playback.Player player;
     ContextDeck deck;
     final Agenda agenda=new Agenda(this);
     final Folders folders=new Folders(this);
     final Assist assist=new Assist(this);
     Studio studio;
+    final HomeSearch finder=new HomeSearch(this);
     int accent=0xffffbc89,ink=0xff181523;
     float progress;
     ValueAnimator slide;
@@ -45,6 +47,21 @@ public final class Home extends Activity {
     String current;
     List<String> playlist=Library.art;
     final Handler main=new Handler(Looper.getMainLooper());
+    long checkedApps=-60000;
+    boolean started;
+    final Runnable checkInventory=()->{
+        if(!active)return;
+        apps.refresh();checkedApps=SystemClock.elapsedRealtime();
+    };
+    final Runnable resumeServices=()->{
+        if(!active)return;
+        if(!started){widgets.start();started=true;}
+        player.connect();deck.start();
+        long now=SystemClock.elapsedRealtime();
+        main.removeCallbacks(checkInventory);
+        main.postDelayed(checkInventory,Math.max(0,15000-(now-checkedApps)));
+        main.removeCallbacks(this.poll);this.poll.run();
+    };
     final Runnable poll=new Runnable(){
         public void run(){
             if(!active)return;
@@ -94,16 +111,18 @@ public final class Home extends Activity {
         root=new MotionRoot(this);
         sky=new Backdrop();
         root.addView(sky,-1,-1);
+        Scene retained=Wall.latest;
+        if(retained!=null&&retained.id.equals(prefs.getString("current","Ember")))sky.underlay=retained;
         base=stack(false);
         root.addView(base,-1,-1);
         base.setPadding(dp(19),dp(20),dp(19),dp(16));
-        date=new TextClock(this);
+        date=new DateLine(this);
         date.setFormat12Hour("EEEE   ·   MMM d");date.setFormat24Hour(date.getFormat12Hour());
         date.setLetterSpacing(.08f);date.setTextSize(15);date.setTextColor(Color.WHITE);
         date.setGravity(Gravity.CENTER);
         beforeTime=new Space(this);afterTime=new Space(this);
         base.addView(beforeTime,new LinearLayout.LayoutParams(1,0,.16f));
-        base.addView(date,-2,dp(36));
+        base.addView(date,-1,dp(36));
         clock=new Ridge.Clock(this);
         clock.setFormat12Hour("h:mm");clock.setFormat24Hour("HH:mm");
         clock.setTextColor(Color.WHITE);clock.setGravity(Gravity.CENTER);
@@ -133,20 +152,26 @@ public final class Home extends Activity {
         search=label("Search",15);
         find.addView(search,-2,-2);
         bottom.addView(find,new LinearLayout.LayoutParams(0,-1,1));
-        press(find,()->settle(true,true));hold(find,()->studio.scratchpad());
+        press(find,finder::show);hold(find,()->studio.scratchpad());
         FrameLayout edit=new FrameLayout(this);edit.setContentDescription("Home studio");
         edit.addView(new Glyph(this,"settings",Color.WHITE),new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));
         bottom.addView(edit,dp(48),dp(48));press(edit,()->studio.show());
         drawer=stack(false);drawer.setClickable(true);drawer.setVisibility(View.INVISIBLE);
         drawer.setPadding(dp(14),dp(26),dp(14),dp(14));root.addView(drawer,-1,-1);
         apps=new Apps(this);studio=new Studio(this);
+        shelf=new WidgetShelf(this);
         gestures();
+        IntentFilter events=new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        events.addAction(Intent.ACTION_USER_PRESENT);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(screen,events,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(screen,events);
         tint(accent,ink);
         root.setOnApplyWindowInsetsListener((v,i)->{
             int top=i.getSystemWindowInsetTop(), bottom=i.getSystemWindowInsetBottom();
             int left=i.getSystemWindowInsetLeft(),right=i.getSystemWindowInsetRight();
             int side=dp(getResources().getConfiguration().screenWidthDp<360?12:18);
             base.setPadding(side+left,dp(10)+top,side+right,dp(12)+Math.min(bottom,i.getStableInsetBottom()));
+            shelf.setPadding(side+left,dp(14)+top,side+right,dp(14)+Math.min(bottom,i.getStableInsetBottom()));
             drawer.setPadding(dp(14)+left,dp(8)+top,dp(14)+right,dp(14)+bottom);
             return i.consumeSystemWindowInsets();
         });
@@ -166,12 +191,47 @@ public final class Home extends Activity {
             studio.welcome();
         });
     }
+    boolean waitingForUnlock;
+    ValueAnimator welcome;
+    float wake;
+    final BroadcastReceiver screen=new BroadcastReceiver(){
+        public void onReceive(Context context,Intent intent){
+            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){
+                waitingForUnlock=true;
+                if(welcome!=null)welcome.cancel();
+                wake=0;sky.invalidate();
+            }else if(Intent.ACTION_USER_PRESENT.equals(intent.getAction())){
+                if(active){deck.signals.start();unlock();}
+                else if(!hasWindowFocus())main.postDelayed(()->{if(!active)waitingForUnlock=false;},1000);
+            }
+        }
+    };
+    @Override protected void onDestroy(){
+        unregisterReceiver(screen);
+        if(welcome!=null)welcome.cancel();
+        if(Playback.visible.get()==this)Playback.visible.clear();
+        super.onDestroy();
+    }
+    @Override public void onWindowFocusChanged(boolean focus){
+        super.onWindowFocusChanged(focus);
+        if(focus)unlock();
+    }
+    void unlock(){
+        if(!waitingForUnlock||!active||!hasWindowFocus()||getSystemService(KeyguardManager.class).isKeyguardLocked()
+            ||!getSystemService(PowerManager.class).isInteractive())return;
+        waitingForUnlock=false;
+        if(progress>0||shelf.progress>0||prefs.getBoolean("calm",false))return;
+        welcome=ValueAnimator.ofFloat(1,0);welcome.setDuration(610);
+        welcome.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+        welcome.addUpdateListener(a->{wake=(float)a.getAnimatedValue();sky.invalidate();clock.invalidate();});
+        welcome.start();
+    }
     void gestures(){
         GestureDetector detector=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){
             public boolean onDown(MotionEvent e){return true;}
             public boolean onDoubleTap(MotionEvent e){
                 int tap=prefs.getInt("tap",0);
-                if(tap==1)settle(true,true);else if(tap==2)studio.scratchpad();else move(1);
+                if(tap==1)finder.show();else if(tap==2)studio.scratchpad();else move(1);
                 return true;
             }
             public void onLongPress(MotionEvent e){if(progress==0){sky.performHapticFeedback(0);studio.show();}}
@@ -206,7 +266,7 @@ public final class Home extends Activity {
     void release(boolean show,boolean focus,float velocity){
         if(slide!=null)slide.cancel();
         base.animate().cancel();
-        if(!show){
+        if(!show&&apps.bar.getVisibility()==View.VISIBLE){
             getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(),0);
             apps.query.clearFocus();
         }
@@ -228,14 +288,32 @@ public final class Home extends Activity {
             apps.query.postDelayed(()->{if(progress>.85f&&active)apps.startSearch();},185);
         }
     }
-    public void onBackPressed(){ if(progress>0&&!apps.back())settle(false,false); }
-    public void onNewIntent(Intent i){super.onNewIntent(i);settle(false,false);}
-    public void onStart(){super.onStart();widgets.start();}
-    public void onStop(){widgets.stop();super.onStop();}
-    public void onResume(){
-        super.onResume();active=true;apps.refresh();main.post(poll);Playback.visible=new java.lang.ref.WeakReference<>(this);player.connect();deck.start();
+    public void onBackPressed(){ if(shelf.progress>0)shelf.release(false,0);else if(progress>0&&!apps.back())settle(false,false); }
+    public void onNewIntent(Intent i){
+        super.onNewIntent(i);finder.dismiss();if(shelf.progress>0)shelf.release(false,0);
+        if(progress>0)settle(false,false);
     }
-    public void onPause(){active=false;agenda.reset();deck.stop();player.disconnect();main.removeCallbacks(poll);super.onPause();}
+    public void onStop(){
+        apps.resetAfterLaunch();
+        if(started){widgets.stop();started=false;}
+        super.onStop();
+    }
+    public void onResume(){
+        super.onResume();active=true;
+        if(getSystemService(KeyguardManager.class).isKeyguardLocked())waitingForUnlock=true;
+        root.post(this::unlock);
+        Playback.visible=new java.lang.ref.WeakReference<>(this);
+        if(sky.shown==null){
+            // Never make the first wallpaper wait on scanning a folder or querying app metadata.
+            change(l->{},false);
+            apps.refresh();checkedApps=SystemClock.elapsedRealtime();
+        }
+        root.postOnAnimation(()->{if(active){main.removeCallbacks(resumeServices);main.postDelayed(resumeServices,65);}});
+    }
+    public void onPause(){
+        active=false;main.removeCallbacks(checkInventory);main.removeCallbacks(resumeServices);main.removeCallbacks(poll);
+        agenda.reset();deck.stop();player.disconnect();super.onPause();
+    }
     void move(int dir){
         sky.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         change(l->l.step(dir,null),true);
@@ -248,7 +326,10 @@ public final class Home extends Activity {
             Library lib=new Library(this);
             mutation.accept(lib);
             lib.step(0,null);
-            Scene scene=lib.current.equals(before)?null:new Scene(this,lib.current,w,h);
+            Scene cached=Wall.latest;
+            boolean reuse=cached!=null&&!cached.failed&&cached.id.equals(lib.current)
+                &&Math.abs(cached.image.getWidth()/(float)cached.image.getHeight()-w/(float)h)<.015f;
+            Scene scene=lib.current.equals(before)?null:reuse?cached:new Scene(this,lib.current,w,h);
             main.post(()->{
                 if(isDestroyed())return;
                 if(report&&lib.error!=null)say(lib.error);
@@ -273,7 +354,7 @@ public final class Home extends Activity {
         if(room<=0)return;
         float ratio=.16f;
         if(design.adaptive&&(digits.mask!=null||!depth||!prefs.getBoolean("depth."+current,false))){
-            float target=design.fit.y*root.getHeight()-clock.getLayoutParams().height*.5f;
+            float target=(design.presence==0?.17f:design.fit.y)*root.getHeight()-clock.getLayoutParams().height*.5f;
             int offset=dp(prefs.getInt("offset."+current,50)-50);
             ratio=(target+offset-base.getPaddingTop()-date.getHeight())/room;
         }else if(depth&&(digits.mask!=null||prefs.getBoolean("depth."+current,false))){
@@ -332,42 +413,60 @@ public final class Home extends Activity {
         if(result==RESULT_OK && data!=null) studio.receive(req,data);
     }
     final class Backdrop extends View {
-        Scene shown,old;
+        Scene shown,old,underlay;
         ValueAnimator fade;
         float blend;
+        Bitmap outgoing;
         Backdrop(){super(Home.this);}
         void replace(Scene next){
             if(fade!=null)fade.cancel();
-            old=shown;shown=next;
+            outgoing=plane.plate;
+            old=shown;shown=next;underlay=null;
+            if(!next.failed){Wall.latest=next;prefs.edit().putInt("wallShade",Glass.mix(next.ink,next.accent,.23f)).apply();}
             int a=accent,b=ink;
-            fade=ValueAnimator.ofFloat(0,1);fade.setDuration(old==null||prefs.getBoolean("calm",false)?0:520);
+            fade=ValueAnimator.ofFloat(0,1);fade.setDuration(old==null||prefs.getBoolean("calm",false)?0:660);
             ArgbEvaluator mix=new ArgbEvaluator();
             fade.addUpdateListener(v->{
                 blend=(Float)v.getAnimatedValue();
-                if(blend>=1)old=null;
+                if(blend>=1){old=null;outgoing=null;}
                 tint((int)mix.evaluate(blend,a,next.accent),(int)mix.evaluate(blend,b,next.ink));
                 if(blend>=1){apps.filter();apps.updateIndicator(false);apps.recolor();deck.refresh();}
                 invalidate();
             });
             fade.start();
         }
-        final Paint shade=new Paint();
+        final Paint shade=new Paint(),ambience=new Paint();
         protected void onSizeChanged(int w,int height,int ow,int oh){
             super.onSizeChanged(w,height,ow,oh);
+            if(height>0)ambience.setShader(new LinearGradient(0,height*.48f,0,height,
+                new int[]{0,0x10070914,0x85070914,0x19070914},new float[]{0,.26f,.68f,1},Shader.TileMode.CLAMP));
             if(height>0)shade.setShader(new LinearGradient(0,0,0,height,new int[]{0x65071123,0x49071123,0,0x9505101d},
                 new float[]{0,.28f,.53f,1},Shader.TileMode.CLAMP));
         }
         protected void onDraw(Canvas c){
-            if(shown==null)return;
-            float scale=prefs.getBoolean("calm",false)?1:1+.083f*progress;
+            if(shown==null){if(underlay!=null)Scene.cover(c,underlay.image,255);return;}
+            float side=shelf==null?0:shelf.progress;
+            float entrance=Math.max(wake,old==null?0:1-blend);
+            float scale=prefs.getBoolean("calm",false)?1:1+.083f*progress+.058f*entrance+.046f*side;
             c.save(); c.scale(scale,scale,getWidth()/2f,getHeight()/2f);
-            if(old!=null)Scene.cover(c,old.image,255);
+            if(old!=null){
+                Scene.cover(c,old.image,255);
+                Scene.cover(c,old.mist,(int)(135*blend));
+            }
             Scene.cover(c,shown.image,old==null?255:(int)(255*blend));
             float haze=Math.max(Math.max(progress,prefs.getInt("soft",0)/100f),old==null?0:.65f*(float)Math.sin(Math.PI*blend));
+            haze=Math.max(haze,Math.max(.48f*wake,.84f*side));
             if(haze>0)Scene.cover(c,shown.mist,(int)(haze*255));
             c.restore();
-            plane.draw(c,progress,prefs.getInt("soft",0)/100f,blend);
+            if(outgoing!=null&&old!=null){
+                c.save();c.scale(1+.072f*blend,1+.072f*blend,getWidth()/2f,getHeight()*.53f);
+                Scene.cover(c,outgoing,(int)(255*(1-blend)*(1-blend)));c.restore();
+            }
+            plane.draw(c,Math.max(progress,side*.64f),prefs.getInt("soft",0)/100f,blend);
             c.drawPaint(shade);
+            if((deck.rail.getVisibility()==VISIBLE||!deck.pages.isEmpty())&&progress<1){
+                ambience.setAlpha((int)(255*(1-progress)));c.drawPaint(ambience);
+            }
             c.drawColor((ink&0xffffff)|((int)(progress*48)<<24));
         }
     }

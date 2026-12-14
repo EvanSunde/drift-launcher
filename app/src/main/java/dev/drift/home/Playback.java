@@ -16,14 +16,19 @@ import java.util.*;
 
 /** System binding requires the user's notification access grant. No notification history. */
 public final class Playback extends NotificationListenerService {
-    static Playback connected;
+    static volatile Playback connected;
+    public void onNotificationPosted(StatusBarNotification n){alertChanged();}
+    public void onNotificationRemoved(StatusBarNotification n){alertChanged();}
+    static void alertChanged(){
+        Home h=visible.get();if(h!=null)h.main.post(()->{if(h.active)h.deck.signals.notifications();});
+    }
     static WeakReference<Home> visible=new WeakReference<>(null);
     public void onListenerConnected(){connected=this;refresh();}
     public void onListenerDisconnected(){if(connected==this)connected=null;refresh();}
     public void onDestroy(){if(connected==this)connected=null;refresh();super.onDestroy();}
     static void refresh(){
         Home home=visible.get();
-        if(home!=null)home.main.post(()->{if(home.active)home.player.connect();});
+        if(home!=null)home.main.post(()->{if(home.active){home.player.connect();home.deck.signals.notifications();}});
     }
     static boolean allowed(Home home){
         try{return home.getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(new ComponentName(home,Playback.class));}
@@ -168,14 +173,14 @@ public final class Playback extends NotificationListenerService {
                 card.addView(cover,h.dp(42),h.dp(42));
                 if(art.getConfig()!=Bitmap.Config.HARDWARE)color=Glass.sample(Bitmap.createScaledBitmap(art,16,16,true),color);
             }
-            card.setBackground(new Glass(h,color,22,false));
+            if(menuSlot!=null)card.setBackground(new Glass(h,color,22,false));
             LinearLayout labels=h.stack(false);
             CharSequence track=data==null?null:data.getDescription().getTitle();
             CharSequence artist=data==null?null:data.getDescription().getSubtitle();
             TextView title=h.label(track==null?"Now playing":track.toString(),14);
             TextView by=h.label(artist==null?"":artist.toString(),12);
             for(TextView v:new TextView[]{title,by}){
-                v.setGravity(Gravity.CENTER_VERTICAL);v.setMaxLines(1);v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                v.setShadowLayer(h.dp(5),0,1,0xdd000000);v.setGravity(Gravity.CENTER_VERTICAL);v.setMaxLines(1);v.setEllipsize(android.text.TextUtils.TruncateAt.END);
             }
             by.setTextColor(color);labels.addView(title,-1,-2);if(artist!=null)labels.addView(by,-1,-2);
             card.addView(labels,new LinearLayout.LayoutParams(0,-2,1));

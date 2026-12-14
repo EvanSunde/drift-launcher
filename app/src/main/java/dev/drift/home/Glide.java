@@ -17,6 +17,16 @@ final class Glide extends GridView {
     Glide(Apps a){
         super(a.h);apps=a;home=a.h;slop=ViewConfiguration.get(home).getScaledTouchSlop();
     }
+    int landing=-1;
+    // A GridView becoming visible after a data change can replace a selection with its
+    // previously saved scroll position. Apply the requested row once those children exist.
+    @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+        super.onLayout(changed,l,t,r,b);
+        if(landing>=0){
+            int row=landing;landing=-1;
+            if(row<getCount()){setSelection(row);layoutChildren();}
+        }
+    }
     int at(float px,float py){
         int pos=pointToPosition((int)px,(int)py);
         if(pos>=0&&pos<apps.visible.size())return pos;
