@@ -26,11 +26,16 @@ public final class Home extends Activity {
     Space beforeTime,afterTime;
     boolean depth;
     final DepthEngine engine=new DepthEngine(this);
+    final DepthPlane plane=new DepthPlane(this);
     final ClockDesign design=new ClockDesign(this);
     Backdrop sky;
     Apps apps;
     Widgets widgets;
     Playback.Player player;
+    ContextDeck deck;
+    final Agenda agenda=new Agenda(this);
+    final Folders folders=new Folders(this);
+    final Assist assist=new Assist(this);
     Studio studio;
     int accent=0xffffbc89,ink=0xff181523;
     float progress;
@@ -43,7 +48,7 @@ public final class Home extends Activity {
     final Runnable poll=new Runnable(){
         public void run(){
             if(!active)return;
-            change(Library::tick,false);
+            agenda.poll();change(Library::tick,false);
             main.postDelayed(this,30000);
         }
     };
@@ -113,6 +118,7 @@ public final class Home extends Activity {
         modes=new Modes(this);
         widgets=new Widgets(this);
         player=new Playback.Player(this);
+        deck=new ContextDeck(this);
         dock=stack(true);base.addView(dock,-1,dp(70));
         base.addView(new Space(this),1,dp(8));
         bottom=stack(true);
@@ -147,6 +153,14 @@ public final class Home extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         setContentView(root);
         base.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->placeTime());
+        clock.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(ob<=ot||t==ot||progress!=0||prefs.getBoolean("calm",false)||design.preview>0)return;
+            float delta=ot-t+v.getTranslationY();
+            v.animate().cancel();date.animate().cancel();
+            v.setTranslationY(delta);date.setTranslationY(delta);
+            v.animate().translationY(0).setDuration(330).start();
+            date.animate().translationY(0).setDuration(330).start();
+        });
         if(!prefs.getBoolean("intro",false)) root.post(()->{
             prefs.edit().putBoolean("intro",true).apply();
             studio.welcome();
@@ -155,7 +169,11 @@ public final class Home extends Activity {
     void gestures(){
         GestureDetector detector=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){
             public boolean onDown(MotionEvent e){return true;}
-            public boolean onDoubleTap(MotionEvent e){move(1);return true;}
+            public boolean onDoubleTap(MotionEvent e){
+                int tap=prefs.getInt("tap",0);
+                if(tap==1)settle(true,true);else if(tap==2)studio.scratchpad();else move(1);
+                return true;
+            }
             public void onLongPress(MotionEvent e){if(progress==0){sky.performHapticFeedback(0);studio.show();}}
         });
         sky.setOnTouchListener((v,e)->detector.onTouchEvent(e));
@@ -174,6 +192,8 @@ public final class Home extends Activity {
         base.setScaleX(1-.11f*p);base.setScaleY(1-.11f*p);
         base.setTranslationY(-dp(66)*p);
         dock.setTranslationY(-dp(42)*p);
+        dock.setAlpha(Math.max(0,1-p*2.8f));bottom.setAlpha(Math.max(0,1-p*3.2f));
+        if(p>0&&clock.getTranslationY()!=-dp(20)*p){clock.animate().cancel();date.animate().cancel();date.setTranslationY(0);}
         clock.setTranslationY(-dp(20)*p);
         if(depth)clock.invalidate();
         base.setVisibility(p==1?View.INVISIBLE:View.VISIBLE);
@@ -213,9 +233,9 @@ public final class Home extends Activity {
     public void onStart(){super.onStart();widgets.start();}
     public void onStop(){widgets.stop();super.onStop();}
     public void onResume(){
-        super.onResume();active=true;apps.refresh();main.post(poll);Playback.visible=new java.lang.ref.WeakReference<>(this);player.connect();
+        super.onResume();active=true;apps.refresh();main.post(poll);Playback.visible=new java.lang.ref.WeakReference<>(this);player.connect();deck.start();
     }
-    public void onPause(){active=false;player.disconnect();main.removeCallbacks(poll);super.onPause();}
+    public void onPause(){active=false;agenda.reset();deck.stop();player.disconnect();main.removeCallbacks(poll);super.onPause();}
     void move(int dir){
         sky.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         change(l->l.step(dir,null),true);
@@ -247,11 +267,16 @@ public final class Home extends Activity {
         depth=prefs.getBoolean("depth."+current,!Library.art.contains(current)&&prefs.getBoolean("ml",true));
         Ridge.Clock digits=(Ridge.Clock)clock;
         digits.load(current);
+        plane.bind(sky.shown,depth?digits.mask:null);
         design.read(depth?digits.mask:null);
         int room=beforeTime.getHeight()+afterTime.getHeight();
         if(room<=0)return;
         float ratio=.16f;
-        if(depth&&(digits.mask!=null||prefs.getBoolean("depth."+current,false))){
+        if(design.adaptive&&(digits.mask!=null||!depth||!prefs.getBoolean("depth."+current,false))){
+            float target=design.fit.y*root.getHeight()-clock.getLayoutParams().height*.5f;
+            int offset=dp(prefs.getInt("offset."+current,50)-50);
+            ratio=(target+offset-base.getPaddingTop()-date.getHeight())/room;
+        }else if(depth&&(digits.mask!=null||prefs.getBoolean("depth."+current,false))){
             float target=(digits.mask==null?sky.shown.ridge.level:digits.heightFraction)*root.getHeight()-clock.getHeight()*.84f;
             int offset=dp(prefs.getInt("offset."+current,50)-50);
             ratio=Math.max(0,Math.min(1,(target+offset-base.getPaddingTop()-date.getHeight())/room));
@@ -276,6 +301,7 @@ public final class Home extends Activity {
             }
             displayedMode=mode;
         }
+        deck.refresh();
         clock.setVisibility(prefs.getBoolean("clock",true)?View.VISIBLE:View.GONE);
         date.setVisibility(clock.getVisibility());
         clock.setTypeface(Typeface.create(prefs.getBoolean("bold",false)?"sans-serif-black":"sans-serif-light",0));
@@ -283,10 +309,22 @@ public final class Home extends Activity {
     }
     void tint(int color,int dark){
         int fixed=prefs.getInt("fixedAccent",0);accent=fixed==0?color:fixed;ink=dark;
-        chip.setTextColor(Color.WHITE);chip.setBackground(new Glass(this,accent,25,true));
-        bottom.setBackground(new Glass(this,accent,32,false));
-        apps.bar.setBackground(pill(accent,30));apps.query.setTextColor(ink);
-        apps.query.setHintTextColor((ink&0xffffff)|0xb0000000);
+        chip.setTextColor(Color.WHITE);
+        glass(chip,25,true);glass(bottom,30,false);glass(apps.navigation,30,false);
+        apps.query.setTextColor(Color.WHITE);apps.query.setHintTextColor(0xc9ffffff);
+        apps.count.setTextColor(accent);
+        clock.invalidate();
+    }
+    void glass(View v,int radius,boolean light){
+        if(v.getBackground() instanceof Glass)((Glass)v.getBackground()).tint(accent);
+        else v.setBackground(new Glass(this,accent,radius,light));
+    }
+    public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request==Agenda.REQUEST){
+            agenda.set(agenda.allowed());
+            if(!agenda.allowed())say("Calendar card remains off");
+        }
     }
     public void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
@@ -308,7 +346,7 @@ public final class Home extends Activity {
                 blend=(Float)v.getAnimatedValue();
                 if(blend>=1)old=null;
                 tint((int)mix.evaluate(blend,a,next.accent),(int)mix.evaluate(blend,b,next.ink));
-                if(blend>=1){apps.filter();apps.updateIndicator(false);apps.recolor();}
+                if(blend>=1){apps.filter();apps.updateIndicator(false);apps.recolor();deck.refresh();}
                 invalidate();
             });
             fade.start();
@@ -321,15 +359,16 @@ public final class Home extends Activity {
         }
         protected void onDraw(Canvas c){
             if(shown==null)return;
-            float scale=1+.065f*progress;
+            float scale=prefs.getBoolean("calm",false)?1:1+.083f*progress;
             c.save(); c.scale(scale,scale,getWidth()/2f,getHeight()/2f);
             if(old!=null)Scene.cover(c,old.image,255);
             Scene.cover(c,shown.image,old==null?255:(int)(255*blend));
             float haze=Math.max(Math.max(progress,prefs.getInt("soft",0)/100f),old==null?0:.65f*(float)Math.sin(Math.PI*blend));
             if(haze>0)Scene.cover(c,shown.mist,(int)(haze*255));
             c.restore();
+            plane.draw(c,progress,prefs.getInt("soft",0)/100f,blend);
             c.drawPaint(shade);
-            c.drawColor((ink&0xffffff)|((int)(progress*105)<<24));
+            c.drawColor((ink&0xffffff)|((int)(progress*48)<<24));
         }
     }
 }

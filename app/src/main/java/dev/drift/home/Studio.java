@@ -21,9 +21,9 @@ final class Studio {
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             ScrollView scroll=new ScrollView(h);
             scroll.addView(body);
-            body.setPadding(h.dp(18),h.dp(12),h.dp(18),h.dp(28));
+            body.setPadding(h.dp(14),h.dp(6),h.dp(14),h.dp(18));
             body.setBackground(new Glass(h,h.accent,26,false));
-            TextView title=h.label(heading,25);
+            TextView title=h.label(heading,20);
             title.setTextColor(h.accent);title.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             title.setPadding(h.dp(12),h.dp(12),0,h.dp(12));
             body.addView(title,-1,-2);
@@ -46,13 +46,31 @@ final class Studio {
             TextView t=h.label(text,14);t.setTextColor(0xcfffffff);t.setGravity(Gravity.START);
             t.setPadding(h.dp(12),h.dp(6),h.dp(10),h.dp(14));body.addView(t,-1,-2);
         }
-        void item(String text,Runnable run){
-            TextView t=h.label(text,compact?14:16);t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-            t.setBackground(h.pill(0x13ffffff,compact?14:18));t.setMinHeight(h.dp(compact?44:52));
-            t.setPadding(h.dp(18),h.dp(10),h.dp(12),h.dp(10));
-            h.press(t,()->{dialog.dismiss();run.run();});
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=h.dp(6);
-            body.addView(t,p);
+        void item(String text,Runnable run){line("right",text,run);}
+        void line(String icon,String text,Runnable run){
+            LinearLayout row=h.stack(true);
+            row.setPadding(h.dp(10),0,h.dp(8),0);
+            row.addView(new Glyph(h,icon,tone),h.dp(19),h.dp(19));
+            TextView t=h.label(text,14);t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            t.setMaxLines(2);t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.addView(t,new LinearLayout.LayoutParams(0,-1,1));
+            if(!icon.equals("right"))row.addView(new Glyph(h,"right",0x99ffffff),h.dp(16),h.dp(16));
+            h.press(row,()->{dialog.dismiss();run.run();});
+            body.addView(row,-1,h.dp(48));
+        }
+        void toggle(String icon,String text,boolean enabled,Runnable change){
+            LinearLayout row=h.stack(true);
+            row.setPadding(h.dp(10),0,h.dp(6),0);
+            row.addView(new Glyph(h,icon,tone),h.dp(19),h.dp(19));
+            TextView title=h.label(text,14);title.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            row.addView(title,new LinearLayout.LayoutParams(0,-1,1));
+            Switch sw=new Switch(h);sw.setChecked(enabled);
+            sw.setClickable(false);sw.setFocusable(false);
+            sw.setThumbTintList(android.content.res.ColorStateList.valueOf(enabled?tone:0xffbebec5));
+            row.addView(sw,-2,-1);
+            row.setContentDescription(text+(enabled?", on":", off"));
+            h.press(row,()->{dialog.dismiss();change.run();});
+            body.addView(row,-1,h.dp(48));
         }
         LinearLayout actions;
         void row(){
@@ -64,14 +82,14 @@ final class Studio {
         }
         void tile(View icon,String caption,Runnable run){
             LinearLayout tile=h.stack(false);
-            tile.setBackground(compact?null:h.pill(0x12ffffff,18));
-            int side=h.dp(icon instanceof Glyph?(compact?20:22):36);
+            tile.setBackground(compact?null:h.pill(0x0dffffff,20));
+            int side=h.dp(icon instanceof Glyph?(compact?20:23):36);
             tile.addView(icon,side,side);
             TextView name=h.label(caption,13);name.setMaxLines(1);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
             name.setPadding(2,h.dp(5),2,0);name.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             tile.addView(name,-1,-2);
             h.press(tile,()->{dialog.dismiss();run.run();});
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,h.dp(compact?58:74),1);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,h.dp(compact?58:67),1);
             lp.setMargins(h.dp(3),h.dp(3),h.dp(3),h.dp(3));
             actions.addView(tile,lp);
         }
@@ -128,20 +146,49 @@ final class Studio {
         track.setGravity(Gravity.CENTER_VERTICAL);track.setTextColor(h.accent);
         card.addView(track,new LinearLayout.LayoutParams(0,-1,1));
         h.press(card,()->{s.dialog.dismiss();manage();});
-        for(int dir:new int[]{-1,1}){
-            View control=h.apps.button(new Glyph(h,dir<0?"first":"next",h.accent),dir<0?"Undo":"Next",()->{
+        for(int dir:new int[]{-1,2,1}){
+            View control=h.apps.button(new Glyph(h,dir<0?"first":dir==2?"shuffle":"next",h.accent),dir<0?"Undo":dir==2?"Random photo":"Next",()->{
                 s.dialog.dismiss();h.move(dir);
             });
-            card.addView(control,h.dp(46),h.dp(48));
+            card.addView(control,h.dp(42),h.dp(48));
         }
         s.body.addView(card,-1,h.dp(90));
-        s.item("Random photo now",()->h.move(2));
-        s.row();s.tile("photos","Photos",()->pick(false));s.tile("folder","Folder",()->pick(true));
-        s.tile("cycle","Rotation",this::interval);
-        s.row();s.tile("clock","Clock",this::appearance);s.tile("grid","Widgets",h.widgets::edit);
+        s.row();s.tile("photos","Wallpaper",this::wallpapers);s.tile("clock","Clock",this::appearance);
         s.tile("colors","Style",this::style);
-        s.row();s.tile("home","Modes",h.modes::show);s.tile("note","Notes",this::scratchpad);
+        s.row();s.tile("grid","Layout",this::layout);s.tile("stack","Stack",h.deck::settings);
         s.tile("settings","Settings",this::settings);
+        s.row();s.tile("home","Modes",h.modes::show);s.tile("note","Notes",this::scratchpad);
+        s.tile("spark","On device",h.assist::show);
+        s.show();
+    }
+    void wallpapers(){
+        Sheet s=new Sheet("Wallpaper");
+        s.row();s.tile("photos","Add photos",()->pick(false));s.tile("folder","Watch folder",()->pick(true));s.tile("cycle","Rotation",this::interval);
+        s.line("stack","Manage playlists",this::manage);s.line("colors","System colors",this::sync);
+        s.show();
+    }
+    void layout(){
+        Sheet s=new Sheet("Layout");
+        s.row();s.tile("grid","Widgets",h.widgets::edit);s.tile("folder","Folders",h.folders::manage);
+        s.tile("pin","Dock",()->h.apps.chooseDock());
+        s.line("grid","Drawer columns     "+h.apps.gridColumns(),()->{h.apps.layoutButton.performClick();layout();});
+        s.line("gesture","Gestures and motion",this::gestures);
+        s.show();
+    }
+    void gestures(){
+        Sheet s=new Sheet("Gestures");
+        boolean calm=h.prefs.getBoolean("calm",false);
+        s.toggle("cycle","Reduced motion",calm,()->{h.prefs.edit().putBoolean("calm",!calm).apply();gestures();});
+        boolean glide=h.prefs.getBoolean("glide",true);
+        s.toggle("gesture","Glide to open",glide,()->{h.prefs.edit().putBoolean("glide",!glide).apply();gestures();});
+        s.note("Double tap open space");
+        int tap=h.prefs.getInt("tap",0);
+        s.row();int i=0;
+        for(String name:new String[]{"Wallpaper","Search","Notes"}){
+            int action=i++;
+            s.tile(new String[]{"photos","search","note"}[action],(tap==action?"✓ ":"")+name,()->h.prefs.edit().putInt("tap",action).apply());
+        }
+        s.note("Swipe sideways over apps to glide. Slide from a held icon to a shortcut. Release to choose or move away to cancel.");
         s.show();
     }
     void scratchpad(){
@@ -157,7 +204,11 @@ final class Studio {
         s.tile("note","Copy",()->{
             h.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Note",input.getText().toString()));
         });
-        s.tile("down","Done",()->{});
+        if(h.assist.enabled()){
+            s.tile("spark","Actions",()->h.assist.analyze(input.getText().toString(),false));
+            s.tile("reply","Replies",()->h.assist.analyze(input.getText().toString(),true));
+        }
+        s.tile("check","Done",()->{});
         s.dialog.setOnDismissListener(d->h.prefs.edit().putString("note",input.getText().toString()).apply());
         s.dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         s.show();input.requestFocus();input.setSelection(input.length());
@@ -181,31 +232,36 @@ final class Studio {
         }
         if(android.os.Build.VERSION.SDK_INT>=33){
             boolean themed=h.prefs.getBoolean("themed",true);
-            s.item("Themed app icons     "+(themed?"On":"Off"),()->{
+            s.toggle("colors","Themed app icons",themed,()->{
                 h.prefs.edit().putBoolean("themed",!themed).apply();h.apps.recolor();
             });
         }
+        boolean lens=h.prefs.getBoolean("lens",true);
+        s.toggle("grid","Glass on original icons",lens,()->{
+            h.prefs.edit().putBoolean("lens",!lens).apply();h.apps.recolor();
+        });
         boolean calm=h.prefs.getBoolean("calm",false);
-        s.item("Reduced motion     "+(calm?"On":"Off"),()->h.prefs.edit().putBoolean("calm",!calm).apply());
+        s.toggle("cycle","Reduced motion",calm,()->h.prefs.edit().putBoolean("calm",!calm).apply());
         s.show();
     }
     void settings(){
         Sheet s=new Sheet("Settings");
-        s.item("Media & notification previews",()->Playback.settings(h));
-        s.item("Search preferences",this::learning);
-        s.item("Sync system colors",this::sync);
-        s.item("Choose default home app",()->h.open(new Intent(Settings.ACTION_HOME_SETTINGS)));
+        s.row();s.tile("play","Media",()->Playback.settings(h));s.tile("gesture","Gestures",this::gestures);
+        s.tile("spark","Learning",this::learning);
+        s.line("stack","Smart stack",h.deck::settings);
+        s.line("colors","Sync system colors",this::sync);
+        s.line("home","Default home",()->h.open(new Intent(Settings.ACTION_HOME_SETTINGS)));
         s.show();
     }
     void learning(){
         Sheet s=new Sheet("Personal search");
         boolean enabled=h.prefs.getBoolean("learn",false);
-        s.note("Drift can count app launches from this home screen in four time periods each day. Frequently opened apps appear in search suggestions for that time of day. Older suggestions fade over time. Counts stay on this device. Your dock and alphabetical list stay fixed.");
-        s.item(enabled?"Pause learning":"Enable local learning",()->h.prefs.edit().putBoolean("learn",!enabled).apply());
+        s.note("Drift can count app launches from this home screen in four time periods and each workspace, and learn which apps you open in sequence. Suggestions appear on Home and in Search. Older suggestions fade over time. Counts stay on this device. Your dock and alphabetical list stay fixed.");
+        s.toggle("spark","Local learning",enabled,()->{h.prefs.edit().putBoolean("learn",!enabled).apply();h.deck.previous=null;h.deck.refresh();});
         s.item("Clear all launch counts",()->{
             SharedPreferences.Editor edit=h.prefs.edit();
-            for(String key:h.prefs.getAll().keySet())if(key.startsWith("rank.")||key.startsWith("lastUsed."))edit.remove(key);
-            edit.apply();h.say("Launch counts cleared");
+            for(String key:h.prefs.getAll().keySet())if(key.startsWith("rank.")||key.startsWith("pair.")||key.startsWith("lastUsed.")||key.startsWith("routine."))edit.remove(key);
+            edit.apply();h.deck.previous=null;h.deck.refresh();h.say("Launch counts cleared");
         });
         s.show();
     }
@@ -218,13 +274,13 @@ final class Studio {
     }
     void appearance(){
         Sheet s=new Sheet("Clock & atmosphere");
-        s.item("Design, size & position",h.design::editor);
+        s.line("settings","Design and position",h.design::editor);
         boolean clock=h.prefs.getBoolean("clock",true);
-        s.item(clock?"Hide clock and date":"Show clock and date",()->{
+        s.toggle("clock","Clock and date",clock,()->{
             h.prefs.edit().putBoolean("clock",!clock).apply();h.updateChip();
         });
         boolean ml=h.prefs.getBoolean("ml",true);
-        s.item("Auto ML Kit depth    "+(ml?"On":"Off"),()->{
+        s.toggle("stack","Automatic depth",ml,()->{
             if(ml)h.engine.disable();
             h.prefs.edit().putBoolean("ml",!ml).apply();h.updateChip();
             if(!ml)h.engine.detect(h.sky.shown,false);
@@ -272,13 +328,14 @@ final class Studio {
     void interval(){
         Sheet s=new Sheet("Rotation");
         boolean shuffle=h.prefs.getBoolean("shuffle",true);
-        s.item("Shuffle without repeats    "+(shuffle?"On":"Off"),()->{
+        s.toggle("shuffle","Shuffle",shuffle,()->{
             h.prefs.edit().putBoolean("shuffle",!shuffle).remove("seen").apply();interval();
         });
         s.note("Android may defer background changes to save battery. Drift catches up when you return home.");
-        for(int m:new int[]{0,1,5,15,30,60,180,360,1440}){
+        int pos=0;for(int m:new int[]{0,1,5,15,30,60,180,360,1440}){
+            if(pos++%3==0)s.row();
             String title=m==0?"Pause":m<60?m+" min":m==1440?"Daily":m/60+" h";
-            s.item(title+(h.prefs.getInt("minutes",0)==m?"     ✓":""),()->schedule(m));
+            s.tile(h.prefs.getInt("minutes",0)==m?"check":m==0?"pause":"clock",title,()->schedule(m));
         }
         s.show();
     }
@@ -315,6 +372,7 @@ final class Studio {
         try{h.startActivityForResult(i,folder?2:1);}catch(Exception e){h.say("No file picker found");}
     }
     void receive(int code,Intent data){
+        if(code==Assist.PICK&&data.getData()!=null){h.assist.scan(data.getData());return;}
         if(code!=1&&code!=2)return;
         List<Uri> picks=new ArrayList<>();
         if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)

@@ -74,8 +74,8 @@ final class Ridge {
             if(mask!=null){
                 int saved=c.saveLayer(0,0,getWidth(),getHeight(),null);
                 h.design.draw(c,this);
-                erase.setAlpha((int)(255*Math.max(0,1-h.progress/.38f)*Math.min(1,.25f/Math.max(.25f,h.design.maskCoverage))));
-                c.drawBitmap(mask,null,new Rect(-getLeft(),-getTop(),h.root.getWidth()-getLeft(),h.root.getHeight()-getTop()),erase);
+                erase.setAlpha((int)(255*h.plane.reveal*Math.max(0,1-h.progress/.38f)*Math.min(1,.25f/Math.max(.25f,h.design.maskCoverage))));
+                c.drawBitmap(mask,null,new Rect(-getLeft(),-getTop()-(int)getTranslationY(),h.root.getWidth()-getLeft(),h.root.getHeight()-getTop()-(int)getTranslationY()),erase);
                 c.restoreToCount(saved);return;
             }
             if(!h.prefs.getBoolean("depth."+h.current,false)){h.design.draw(c,this);return;}

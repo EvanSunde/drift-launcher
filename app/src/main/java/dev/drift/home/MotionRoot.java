@@ -28,6 +28,11 @@ final class MotionRoot extends FrameLayout {
         Rect rect=new Rect();
         return v.getGlobalVisibleRect(rect) && rect.contains((int)e.getRawX(),(int)e.getRawY());
     }
+    Glide.Menu menu;
+    boolean menuCancelled;
+    void follow(Studio.Sheet sheet){
+        menu=new Glide.Menu(sheet,h);menuCancelled=false;
+    }
     float pinchSpan;
     int originalSize;
     String resizing;
@@ -37,6 +42,15 @@ final class MotionRoot extends FrameLayout {
     }
     public boolean dispatchTouchEvent(MotionEvent e){
         int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN)menu=null;
+        if(menu!=null){
+            if(!menuCancelled){
+                menuCancelled=true;
+                MotionEvent stop=MotionEvent.obtain(e);stop.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(stop);stop.recycle();
+            }
+            menu.move(e);return true;
+        }
         if(action==MotionEvent.ACTION_DOWN)clockStart=h.progress==0&&over(h.clock,e);
         if(action==MotionEvent.ACTION_POINTER_DOWN&&clockStart&&!dragging&&e.getPointerCount()==2
                 &&resizing==null&&h.current!=null&&span(e)>slop){
@@ -166,14 +180,14 @@ final class MotionRoot extends FrameLayout {
         if(child==h.drawer && h.progress>0){
             float p=h.progress,w=getWidth(),height=getHeight(),arc=4*p*(1-p);
             float edge=height*(1-p),r=h.dp(38)*arc;
-            float x=Math.max(w*.2f,Math.min(w*.8f,focusX));
+            float x=focusX<=0?w*.5f:Math.max(w*.29f,Math.min(w*.71f,focusX));
             float lift=h.dp(40)*arc;
             surface.rewind();surface.moveTo(0,height);surface.lineTo(0,edge+r);
             surface.quadTo(0,edge,r,edge);
-            surface.cubicTo(x*.58f,edge,x*.64f,edge-lift,x,edge-lift);
-            surface.cubicTo(x+(w-x)*.36f,edge-lift,x+(w-x)*.42f,edge,w-r,edge);
+            surface.cubicTo(r+(x-r)*.45f,edge,x-(x-r)*.39f,edge-lift,x,edge-lift);
+            surface.cubicTo(x+(w-r-x)*.39f,edge-lift,w-r-(w-r-x)*.45f,edge,w-r,edge);
             surface.quadTo(w,edge,w,edge+r);surface.lineTo(w,height);surface.close();
-            paint.setColor((h.ink&0xffffff)|0xb9000000);c.drawPath(surface,paint);
+            paint.setColor((h.ink&0xffffff)|0x99000000);c.drawPath(surface,paint);
             if(arc>.025f){
                 paint.setColor(h.accent);paint.setAlpha((int)(96*arc));paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(h.dp(1));c.drawPath(surface,paint);paint.setStyle(Paint.Style.FILL);

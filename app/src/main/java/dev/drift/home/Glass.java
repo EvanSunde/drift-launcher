@@ -3,20 +3,23 @@ package dev.drift.home;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
 
-/** Reuse the already softened wallpaper. No live screen capture or blur passes. */
+/** Frosted glass derived from local palette stops without stretching a photo into a button. */
 final class Glass extends Drawable {
     final Home home;
-    final int tint;
+    int tint;
     final float radius;
     final boolean light;
-    final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-    final Path cut=new Path();
+    final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     final RectF frame=new RectF();
-    Shader glow,rim;
+    Shader glow,rim,body;
+    int opacity=255;
     Glass(Home h,int accent,int dp,boolean light){
         home=h;tint=accent;radius=h.dp(dp);this.light=light;
     }
-    static int alpha(int c,int opacity){return (c&0xffffff)|(opacity<<24);}
+    static int alpha(int c,int a){return (c&0xffffff)|(a<<24);}
+    static int mix(int a,int b,float t){
+        return Color.rgb(Math.round(Color.red(a)*(1-t)+Color.red(b)*t),Math.round(Color.green(a)*(1-t)+Color.green(b)*t),Math.round(Color.blue(a)*(1-t)+Color.blue(b)*t));
+    }
     static int sample(Bitmap icon,int fallback){
         if(icon==null)return fallback;
         int best=0,color=fallback;
@@ -30,23 +33,28 @@ final class Glass extends Drawable {
         }
         return color;
     }
+    void tint(int next){
+        if(tint==next)return;
+        tint=next;onBoundsChange(getBounds());invalidateSelf();
+    }
     protected void onBoundsChange(Rect b){
+        if(b.isEmpty())return;
         frame.set(b);frame.inset(1,1);
-        cut.rewind();cut.addRoundRect(frame,radius,radius,Path.Direction.CW);
-        glow=new RadialGradient(frame.left+frame.width()*.18f,frame.top,Math.max(1,frame.width()*.89f),
-            alpha(tint,light?83:51),alpha(tint,0),Shader.TileMode.CLAMP);
-        rim=new LinearGradient(0,0,b.width(),Math.max(1,b.height()),0x78ffffff,0x12ffffff,Shader.TileMode.CLAMP);
+        int base=mix(home.ink,tint,light?.18f:.105f);
+        body=new LinearGradient(0,0,0,b.height(),alpha(base,light?105:226),alpha(home.ink,light?95:238),Shader.TileMode.CLAMP);
+        glow=new RadialGradient(frame.width()*.24f,0,Math.max(1,frame.width()*.73f),
+            alpha(tint,light?70:42),alpha(tint,0),Shader.TileMode.CLAMP);
+        rim=new LinearGradient(0,0,b.width()*.32f,b.height(),new int[]{0x77ffffff,0x23ffffff,alpha(tint,72)},null,Shader.TileMode.CLAMP);
     }
     public void draw(Canvas c){
-        c.save();c.clipPath(cut);p.setStyle(Paint.Style.FILL);p.setShader(null);
-        p.setColor(alpha(home.ink,light?98:231));c.drawRect(frame,p);
-        Scene sc=home.sky.shown;
-        if(sc!=null){p.setAlpha(light?39:38);c.drawBitmap(sc.mist,null,frame,p);}
-        p.setAlpha(255);p.setShader(glow);c.drawRect(frame,p);
-        p.setShader(rim);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(home.dp(1));c.drawPath(cut,p);
-        c.restore();
+        float r=Math.min(radius,Math.min(frame.width(),frame.height())/2);
+        p.setStyle(Paint.Style.FILL);p.setAlpha(opacity);
+        p.setShader(body);c.drawRoundRect(frame,r,r,p);
+        p.setShader(glow);c.drawRoundRect(frame,r,r,p);
+        p.setShader(rim);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1,home.dp(1)*.65f));
+        c.drawRoundRect(frame,r,r,p);
     }
     public int getOpacity(){return PixelFormat.TRANSLUCENT;}
-    public void setAlpha(int v){ }
-    public void setColorFilter(ColorFilter filter){ }
+    public void setAlpha(int v){opacity=v;invalidateSelf();}
+    public void setColorFilter(ColorFilter filter){p.setColorFilter(filter);invalidateSelf();}
 }

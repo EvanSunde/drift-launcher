@@ -1,6 +1,7 @@
 package dev.drift.home;
 
 import android.app.Activity;
+import android.graphics.Color;
 import android.appwidget.*;
 import android.content.*;
 import android.view.*;
@@ -107,10 +108,10 @@ final class Widgets {
     void render(){
         slot.removeAllViews();
         slot.setVisibility(ids.isEmpty()?View.GONE:View.VISIBLE);
-        if(ids.isEmpty())return;
+        if(ids.isEmpty()){h.deck.refresh();return;}
         int id=ids.get(selected);
-        int height=Math.max(64,Math.min(h.prefs.getInt("widgetHeight",132),
-                h.getResources().getConfiguration().screenHeightDp-490-(h.player.slot.getVisibility()==View.VISIBLE?72:0)));
+        int height=Math.max(64,Math.min(h.prefs.getInt("widgetHeight."+id,h.prefs.getInt("widgetHeight",132)),
+                h.getResources().getConfiguration().screenHeightDp-490));
         try{
             AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
             if(info==null)throw new IllegalStateException();
@@ -119,32 +120,70 @@ final class Widgets {
             view.updateAppWidgetSize(null,w,height,w,height);
             slot.addView(view,-1,h.dp(height));
         }catch(RuntimeException e){slot.addView(h.label("Widget unavailable",14),-1,h.dp(50));}
-        TextView page=h.label(ids.size()>1?(selected+1)+" / "+ids.size()+"    ›":"Widget options",12);
+        TextView page=h.label(ids.size()>1?(selected+1)+" / "+ids.size()+"    ›":"Manage",12);
         page.setBackground(h.pill(0x67000000,24));
         h.press(page,()->{
             if(ids.size()==1)edit();
             else{selected=(selected+1)%ids.size();save();}
         });
         h.hold(page,this::edit);
-        slot.addView(page,h.dp(120),h.dp(44));
+        slot.addView(page,h.dp(120),h.dp(44));h.deck.refresh();
     }
     void edit(){
-        Studio.Sheet s=h.studio.new Sheet("Widget stack");
-        if(ids.isEmpty())s.note("Choose a widget from Android. Add more to cycle through them in the same space.");
-        else s.note("Tap the counter to switch widgets. Hold it to edit the stack.");
-        s.row();
-        s.tile("grid","Add",this::add);
-        if(!ids.isEmpty()){
-            s.tile("settings","Resize",()->{
-                int old=h.prefs.getInt("widgetHeight",132);
-                h.prefs.edit().putInt("widgetHeight",old==132?204:old==204?84:132).apply();
-                render();
-            });
-            s.tile("remove","Remove",()->{
-                host.deleteAppWidgetId(ids.remove(selected));
-                selected=0;save();
-            });
+        Studio.Sheet s=h.studio.new Sheet("Widgets");
+        if(ids.isEmpty())s.note("Add a widget to the home stack.");
+        else{
+            int i=0;
+            for(int id:ids){
+                int index=i++;
+                AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
+                String label=info==null?"Unavailable":String.valueOf(info.loadLabel(h.getPackageManager()));
+                LinearLayout row=h.stack(true);
+                if(info!=null){
+                    ImageView icon=new ImageView(h);icon.setImageDrawable(info.loadIcon(h,0));
+                    row.addView(icon,h.dp(30),h.dp(30));
+                }
+                TextView title=h.label(label,14);title.setMaxLines(1);
+                title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                if(index==selected)title.setTextColor(h.accent);
+                h.press(title,()->{s.dialog.dismiss();selected=index;save();h.deck.page="Widgets";h.deck.manualUntil=android.os.SystemClock.elapsedRealtime()+120000;h.deck.refresh();});
+                row.addView(title,new LinearLayout.LayoutParams(0,-1,1));
+                if(index>0)row.addView(h.apps.button(new Glyph(h,"first",h.accent),"Move to front",()->{
+                    s.dialog.dismiss();ids.remove(index);ids.add(0,id);selected=0;save();edit();
+                }),h.dp(44),h.dp(48));
+                row.addView(h.apps.button(new Glyph(h,"settings",h.accent),"Resize widget",()->{
+                    s.dialog.dismiss();resize(index,label);
+                }),h.dp(44),h.dp(48));
+                row.addView(h.apps.button(new Glyph(h,"close",Color.WHITE),"Remove widget",()->{
+                    s.dialog.dismiss();
+                    Studio.Sheet ask=h.studio.new Sheet("Remove "+label+"?");
+                    ask.line("remove","Remove from stack",()->{
+                        host.deleteAppWidgetId(ids.remove(index));h.prefs.edit().remove("widgetHeight."+id).apply();
+                        selected=Math.max(0,Math.min(selected-(index<selected?1:0),ids.size()-1));save();
+                    });ask.show();
+                }),h.dp(44),h.dp(48));
+                s.body.addView(row,-1,h.dp(58));
+            }
         }
+        s.row();s.tile("plus","Add widget",this::add);s.tile("stack","Stack",h.deck::settings);
         s.show();
+    }
+    void resize(int index,String label){
+        Studio.Sheet s=h.studio.new Sheet(label);
+        int id=ids.get(index);
+        int max=Math.max(64,h.getResources().getConfiguration().screenHeightDp-490);
+        SeekBar bar=new SeekBar(h);bar.setMax(max-64);
+        bar.setProgress(Math.min(max,h.prefs.getInt("widgetHeight."+id,h.prefs.getInt("widgetHeight",132)))-64);
+        TextView value=h.label((bar.getProgress()+64)+" dp",14);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar v,int size,boolean user){value.setText((size+64)+" dp");}
+            public void onStartTrackingTouch(SeekBar v){}
+            public void onStopTrackingTouch(SeekBar v){}
+        });
+        s.body.addView(bar,-1,h.dp(48));s.body.addView(value,-1,h.dp(26));
+        s.row();s.tile("close","Cancel",()->{});
+        s.tile("check","Apply",()->{
+            h.prefs.edit().putInt("widgetHeight."+id,bar.getProgress()+64).apply();selected=index;save();
+        });s.show();
     }
 }

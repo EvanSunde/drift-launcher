@@ -8,6 +8,7 @@ import java.util.Random;
 final class Scene {
     final Bitmap image, mist;
     final Ridge ridge;
+    final Composition composition;
     final String id;
     final int accent, ink;
     final boolean failed;
@@ -41,19 +42,8 @@ final class Scene {
         image=b==null?landscape(Math.max(0,index),w,h):b;
         ridge=new Ridge(image);
         mist=Bitmap.createScaledBitmap(image,9,Math.max(8,9*h/w),true);
-        float best=-1; int chosen=0;
-        float[] hsv=new float[3];
-        for(int y=0;y<mist.getHeight();y++) for(int x=0;x<9;x++){
-            int pixel=mist.getPixel(x,y);
-            Color.colorToHSV(pixel,hsv);
-            float rank=hsv[1]*hsv[2]*(1-Math.abs(.7f-hsv[2]));
-            if(rank>best){ best=rank; chosen=pixel; }
-        }
-        Color.colorToHSV(chosen,hsv);
-        hsv[1]=Math.min(.44f,hsv[1]*.65f);
-        hsv[2]=1;
-        accent=index>=0?colors[index][2]:Color.HSVToColor(hsv);
-        ink=Color.rgb(9+Color.red(accent)/14,11+Color.green(accent)/14,16+Color.blue(accent)/14);
+        composition=new Composition(image);
+        accent=composition.accent;ink=composition.ink;
     }
     static void cover(Canvas c,Bitmap b,int alpha){
         int w=c.getWidth(),h=c.getHeight();

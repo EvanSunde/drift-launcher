@@ -22,6 +22,16 @@ final class Glyph extends View {
         float s=Math.min(getWidth(),getHeight())/24f;
         c.translate((getWidth()-24*s)/2,(getHeight()-24*s)/2);c.scale(s,s);
         switch(kind){
+            case "calendar":c.drawRoundRect(3,5,21,21,3,3,p);line(c,8,3,8,7);line(c,16,3,16,7);line(c,4,10,20,10);break;
+            case "stack":line(c,2,7,12,2,22,7,12,12,2,7);line(c,2,12,12,17,22,12);line(c,2,17,12,22,22,17);break;
+            case "scan":line(c,3,8,3,3,8,3);line(c,16,3,21,3,21,8);line(c,21,16,21,21,16,21);line(c,8,21,3,21,3,16);line(c,6,12,18,12);break;
+            case "shuffle":line(c,2,6,6,6,17,18,22,18);line(c,18,14,22,18,18,22);line(c,2,18,6,18,9,15);line(c,14,9,17,6,22,6);line(c,18,2,22,6,18,10);break;
+            case "plus":line(c,4,12,20,12);line(c,12,4,12,20);break;
+            case "gesture":line(c,4,16,12,8,20,16);line(c,7,9,12,4,17,9);break;
+            case "spark":line(c,10,3,12,10,19,12,12,14,10,21,8,14,1,12,8,10,10,3);line(c,19,2,19,8);line(c,16,5,22,5);break;
+            case "reply":line(c,10,5,3,12,10,19,10,15);path.rewind();path.moveTo(10,15);path.quadTo(18,14,21,20);path.quadTo(22,8,10,9);path.lineTo(10,5);c.drawPath(path,p);break;
+            case "right":line(c,9,6,15,12,9,18);break;
+            case "next":line(c,5,12,19,12);line(c,13,6,19,12,13,18);break;
             case "check":line(c,4,13,10,19,21,5);break;
             case "play":line(c,6,4,19,12,6,20,6,4);break;
             case "pause":p.setStrokeWidth(3);line(c,8,5,8,19);line(c,16,5,16,19);break;
@@ -42,7 +52,7 @@ final class Glyph extends View {
             case "home":line(c,2,11,12,3,22,11,20,11,20,21,14,21,14,15,10,15,10,21,4,21,4,11,2,11);break;
             case "info":c.drawCircle(12,12,9,p);line(c,12,11,12,17);c.drawCircle(12,7,.45f,p);break;
             case "pin":line(c,6,3,18,3,16,5,16,10,20,15,4,15,8,10,8,5,6,3);line(c,12,15,12,22);break;
-            case "remove":case "next":line(c,5,12,19,12);if(kind.equals("next"))line(c,13,6,19,12,13,18);break;
+            case "remove":line(c,5,12,19,12);break;
             case "first":line(c,4,5,4,19);line(c,13,6,7,12,13,18);line(c,7,12,21,12);break;
             case "colors":c.drawCircle(9,9,6,p);c.drawCircle(15,9,6,p);c.drawCircle(12,15,6,p);break;
             case "grid":for(int x=3;x<20;x+=11)for(int y=3;y<20;y+=11)c.drawRoundRect(x,y,x+7,y+7,2,2,p);break;

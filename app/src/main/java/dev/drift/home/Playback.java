@@ -33,10 +33,10 @@ public final class Playback extends NotificationListenerService {
         Studio.Sheet s=h.studio.new Sheet("Media & alerts");
         s.note("Android notification access lets Drift read notifications and control active media. Drift shows playback on Home and previews on the app you hold. It saves no notification history.");
         boolean access=allowed(h);
-        s.item(access?"Manage Android access":"Grant notification access",()->h.open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        s.line("settings",access?"Manage Android access":"Grant notification access",()->h.open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         for(String key:new String[]{"showPlayer","showAlerts"}){
             boolean enabled=h.prefs.getBoolean(key,true);
-            s.item((key.equals("showPlayer")?"Home player":"App previews")+(enabled?"     On":"     Off"),()->{
+            s.toggle(key.equals("showPlayer")?"play":"stack",key.equals("showPlayer")?"Home player":"App previews",enabled,()->{
                 h.prefs.edit().putBoolean(key,!enabled).apply();h.player.connect();settings(h);
             });
         }
@@ -64,7 +64,14 @@ public final class Playback extends NotificationListenerService {
                     sheet.dialog.dismiss();
                     try{n.contentIntent.send();}catch(PendingIntent.CanceledException e){h.say("Notification expired");}
                 });
-                sheet.body.addView(t,-1,h.dp(54));
+                LinearLayout preview=h.stack(true);
+                preview.addView(t,new LinearLayout.LayoutParams(0,-1,1));
+                if(h.assist.enabled()&&message!=null&&Notification.CATEGORY_MESSAGE.equals(n.category)){
+                    preview.addView(h.apps.button(new Glyph(h,"reply",sheet.tone),"Suggest replies",()->{
+                        sheet.dialog.dismiss();h.assist.analyze(message.toString(),true);
+                    }),h.dp(44),h.dp(48));
+                }
+                sheet.body.addView(preview,-1,h.dp(54));
                 if(++count==2)break;
             }
         }catch(RuntimeException ignored){}
@@ -134,7 +141,7 @@ public final class Playback extends NotificationListenerService {
         public void onSessionDestroyed(){connect();}
         void render(){
             renderMenu();
-            int old=slot.getVisibility();
+
             boolean show=media!=null&&listening&&h.getResources().getConfiguration().screenHeightDp>=460
                 &&!h.getSystemService(KeyguardManager.class).isDeviceLocked();
             PlaybackState state=show?media.getPlaybackState():null;
@@ -144,7 +151,7 @@ public final class Playback extends NotificationListenerService {
             if(controls!=null){
                 slot.addView(controls,-1,h.dp(62));slot.setPadding(0,h.dp(5),0,h.dp(5));
             }
-            if(old!=slot.getVisibility()){h.widgets.render();h.base.post(h::placeTime);}
+            h.deck.refresh();
         }
         View controls(MediaController m){
             PlaybackState state=m.getPlaybackState();
@@ -172,6 +179,7 @@ public final class Playback extends NotificationListenerService {
             }
             by.setTextColor(color);labels.addView(title,-1,-2);if(artist!=null)labels.addView(by,-1,-2);
             card.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+            if(menuSlot==null)h.hold(labels,()->expand(m));
             h.press(labels,()->{
                 Intent launch=h.getPackageManager().getLaunchIntentForPackage(m.getPackageName());
                 if(launch!=null)h.open(launch);
@@ -183,6 +191,45 @@ public final class Playback extends NotificationListenerService {
                 add(card,playing?"pause":"play",playing?"Pause":"Play",playing?transport::pause:transport::play);
             if((keys&PlaybackState.ACTION_SKIP_TO_NEXT)!=0)add(card,"skip","Next",transport::skipToNext);
             return card;
+        }
+        void expand(MediaController m){
+            Studio.Sheet s=h.studio.new Sheet("Now playing");
+            attach(s,m.getPackageName());
+            MediaMetadata data=m.getMetadata();PlaybackState state=m.getPlaybackState();
+            long duration=data==null?0:data.getLong(MediaMetadata.METADATA_KEY_DURATION);
+            if(duration>0&&state!=null&&(state.getActions()&PlaybackState.ACTION_SEEK_TO)!=0){
+                SeekBar bar=new SeekBar(h);bar.setMax(1000);
+                TextView position=h.label("",13);position.setTextColor(h.accent);
+                final boolean[] held={false};
+                bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                    public void onStartTrackingTouch(SeekBar v){held[0]=true;}
+                    public void onStopTrackingTouch(SeekBar v){
+                        try{m.getTransportControls().seekTo(duration*v.getProgress()/1000);}catch(RuntimeException ignored){}
+                        held[0]=false;
+                    }
+                    public void onProgressChanged(SeekBar v,int n,boolean user){
+                        position.setText(android.text.format.DateUtils.formatElapsedTime(duration*n/1000000)+"   /   "+
+                            android.text.format.DateUtils.formatElapsedTime(duration/1000));
+                    }
+                });
+                s.body.addView(bar,-1,h.dp(48));s.body.addView(position,-1,h.dp(32));
+                Runnable tick=new Runnable(){
+                    public void run(){
+                        if(!s.dialog.isShowing())return;
+                        PlaybackState live=m.getPlaybackState();
+                        if(live==null)return;
+                        if(!held[0]){
+                            long pos=live.getPosition();
+                            if(live.getState()==PlaybackState.STATE_PLAYING&&live.getLastPositionUpdateTime()>0)
+                                pos+=(long)((SystemClock.elapsedRealtime()-live.getLastPositionUpdateTime())*live.getPlaybackSpeed());
+                            bar.setProgress((int)Math.max(0,Math.min(1000,pos*1000/duration)));
+                        }
+                        bar.postDelayed(this,1000);
+                    }
+                };
+                bar.post(tick);
+            }
+            s.item("Close",()->{});s.show();
         }
         void add(LinearLayout parent,String glyph,String description,Runnable action){
             parent.addView(h.apps.button(new Glyph(h,glyph,Color.WHITE),description,()->{

@@ -124,7 +124,7 @@ final class Categories extends BaseAdapter {
         }
     }
     public View getView(int pos,View recycled,ViewGroup parent){
-        int group=groups.get(pos),color=colors[group];
+        int group=groups.get(pos),color=Glass.mix(h.accent,colors[group],.32f);
         List<Apps.Entry> items=members.get(group);
         Card card=recycled instanceof Card?(Card)recycled:new Card();
         card.name.setText(names[group]);
